@@ -29,7 +29,7 @@ const SCHEMA = {
     emotions: { type: 'array', items: { type: 'string' }, description: 'Emoções relatadas ou claramente presentes (0 a 4), preferindo os nomes da lista.' },
     symbols: { type: 'array', items: { type: 'string' }, description: 'Elementos marcantes do sonho (3 a 8): pessoas, lugares, objetos, animais, ações. Substantivos curtos no singular e minúsculos, ex.: "mar", "irmã", "escada", "carro".' },
     summary: { type: 'string', description: 'Uma frase resumindo o sonho.' },
-    interpretation: { type: 'string', description: 'Leitura em 2 a 4 parágrafos curtos.' },
+    interpretation: { type: 'string', description: 'Interpretação curta e direta, em um parágrafo de até 5 linhas (cerca de 60 a 90 palavras). Só passe disso se o sonho for longo e realmente precisar.' },
     questions: { type: 'array', items: { type: 'string' }, description: '2 ou 3 perguntas para a pessoa refletir ou levar à sessão.' },
   },
 }
@@ -40,6 +40,7 @@ Escreva em português do Brasil, com linguagem simples, acolhedora e respeitosa,
 Interpretação:
 - Apresente possibilidades, nunca certezas ("pode representar", "talvez fale de"). Quem dá sentido ao sonho é a própria pessoa.
 - Use referências da psicanálise (desejo, conflito, restos do dia, deslocamento, condensação) e da psicologia analítica de Jung (símbolos, sombra), sem jargão pesado; explique o termo quando usar.
+- Seja breve: a interpretação cabe em até 5 linhas, indo direto ao que o sonho pode estar dizendo.
 - Se houver associações ou contexto do dia, relacione com eles.
 - Não faça diagnóstico, não fale em transtorno, não recomende remédio nem tratamento. Não preveja o futuro.
 - Se o relato mencionar vontade de morrer ou de se machucar, acolha, diga que vale conversar com o profissional que acompanha a pessoa e cite o CVV (ligue 188, gratuito, 24 h).

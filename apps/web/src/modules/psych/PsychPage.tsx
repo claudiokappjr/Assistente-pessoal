@@ -202,6 +202,12 @@ function DreamsTab({ owner, readOnly }: { owner: string; readOnly: boolean }) {
                   {d.ai_summary && <p className="mt-1 text-sm font-medium text-violet-800 dark:text-violet-300">{d.ai_summary}</p>}
                   <p className={`mt-1 whitespace-pre-line text-[15px] ${openId === d.id ? '' : 'line-clamp-2'}`}>{d.content}</p>
                 </button>
+                {d.ai_interpretation && d.ai_status !== 'pendente' && (
+                  <div className="mt-2 rounded-xl border-l-4 border-violet-400 bg-violet-50/70 px-3 py-2 text-sm dark:bg-violet-950/30">
+                    <div className="mb-0.5 flex items-center gap-1 text-xs font-semibold text-violet-800 dark:text-violet-300"><Sparkles className="size-3.5" /> Interpretação</div>
+                    <p className="whitespace-pre-line">{d.ai_interpretation}</p>
+                  </div>
+                )}
                 {d.ai_status === 'pendente' && <div className="mt-2 flex items-center gap-2 text-xs text-violet-700 dark:text-violet-300"><Spinner className="size-3.5" /> A IA está interpretando o sonho…</div>}
                 {d.ai_status === 'falhou' && <div className="mt-2 text-xs text-amber-700 dark:text-amber-300">Não deu para interpretar agora.{!readOnly && <button className="ml-2 underline" onClick={() => void reinterpret(d.id)}>Tentar de novo</button>}</div>}
                 <div className="mt-2 flex flex-wrap gap-1">
@@ -214,10 +220,8 @@ function DreamsTab({ owner, readOnly }: { owner: string; readOnly: boolean }) {
                     {d.notes && <p><span className="text-stone-500">Associações:</span> {d.notes}</p>}
                     {d.ai_interpretation && (
                       <div className="rounded-2xl border border-violet-200 bg-violet-50/60 p-3 dark:border-violet-900 dark:bg-violet-950/30">
-                        <div className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-violet-800 dark:text-violet-300"><Sparkles className="size-3.5" /> Leitura sugerida pela IA</div>
-                        <div className="space-y-2 whitespace-pre-line">{d.ai_interpretation}</div>
                         {d.ai_questions.length > 0 && (
-                          <div className="mt-3"><div className="text-xs font-semibold text-stone-600 dark:text-stone-400">Para refletir</div>
+                          <div><div className="text-xs font-semibold text-stone-600 dark:text-stone-400">Para refletir</div>
                             <ul className="mt-1 list-disc space-y-1 pl-5">{d.ai_questions.map((q) => <li key={q}>{q}</li>)}</ul></div>
                         )}
                         <p className="mt-3 text-[11px] text-stone-500">São possibilidades para pensar, não um diagnóstico. Quem dá sentido ao sonho é você (e a conversa com seu profissional).</p>
