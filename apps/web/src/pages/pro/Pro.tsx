@@ -12,6 +12,8 @@ import { STATUS_LABEL } from '../../lib/types'
 import { ModulePage } from '../../modules/ModulePage'
 import { NutritionPage } from '../../modules/nutrition/NutritionPage'
 import { HealthPage } from '../../modules/health/HealthPage'
+import { CyclePage } from '../../modules/cycle/CyclePage'
+import { TodayAppointments } from './ProAgenda'
 import { ProAccessRequest } from '../../components/AccessRequests'
 import { ExercisePage } from '../../modules/wellness/ExercisePage'
 import { PsychPage } from '../../modules/psych/PsychPage'
@@ -155,7 +157,7 @@ export function ProDashboardPage() {
         <Stat label="Autorizações recebidas" value={counts.consents} hint="Módulos liberados pelos clientes" />
       </div>
       <div className="mt-6 grid gap-3 md:grid-cols-2">
-        <EmptyState icon={Clock} title="Agenda de atendimentos — Fase 3">Horários, valores e agendamento online pelos clientes.</EmptyState>
+        <TodayAppointments />
         <EmptyState icon={Clock} title="Revisão de itens da IA — Fase 4">Resumos e registros sugeridos pela IA aguardando sua aprovação.</EmptyState>
       </div>
     </div>
@@ -385,7 +387,8 @@ export function ProClientDetailPage() {
           {tab === 'saude' && allowed.some((m) => m.key === tab) && <HealthPage key={tab} ownerId={clientId} embedded />}
           {tab === 'exercicios' && allowed.some((m) => m.key === tab) && <ExercisePage key={tab} ownerId={clientId} embedded />}
           {tab === 'psicanalise' && allowed.some((m) => m.key === tab) && <PsychPage key={tab} ownerId={clientId} embedded />}
-          {tab && tab !== 'nutricao' && tab !== 'saude' && tab !== 'exercicios' && tab !== 'psicanalise' && MODULES[tab] && allowed.some((m) => m.key === tab) && <ModulePage key={tab} config={MODULES[tab]} ownerId={clientId} embedded />}
+          {tab === 'ciclo' && allowed.some((m) => m.key === tab) && <CyclePage key={tab} ownerId={clientId} embedded />}
+          {tab && tab !== 'nutricao' && tab !== 'saude' && tab !== 'exercicios' && tab !== 'psicanalise' && tab !== 'ciclo' && MODULES[tab] && allowed.some((m) => m.key === tab) && <ModulePage key={tab} config={MODULES[tab]} ownerId={clientId} embedded />}
           <p className="mt-6 text-xs text-stone-500">Seu acesso termina na hora em que o cliente revogar a autorização.</p>
         </>
       )}

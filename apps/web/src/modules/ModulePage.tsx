@@ -63,7 +63,7 @@ function fromForm(fields: Field[], form: Record<string, unknown>) {
   return out
 }
 
-function RecordForm({ config, initial, onClose, onSaved }: { config: ModuleConfig; initial: Row | null; onClose: () => void; onSaved: () => void }) {
+export function RecordForm({ config, initial, onClose, onSaved }: { config: ModuleConfig; initial: Row | null; onClose: () => void; onSaved: () => void }) {
   const [form, setForm] = useState<Record<string, unknown>>(() => toForm(config.fields, initial ?? config.defaults()))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)

@@ -37,6 +37,7 @@ const NAV: Record<Area, Item[]> = {
     { to: '/pro', label: 'Painel', icon: LayoutGrid, end: true },
     { to: '/pro/clientes', label: 'Clientes', icon: Users },
     { to: '/pro/agenda', label: 'Agenda profissional', icon: CalendarDays },
+    { to: '/pro/financeiro', label: 'Financeiro', icon: Wallet },
     { to: '/pro/perfil', label: 'Perfil público', icon: CircleUser },
   ],
   admin: [

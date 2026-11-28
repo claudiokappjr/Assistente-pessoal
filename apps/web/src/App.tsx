@@ -2,7 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './auth/AuthProvider'
 import { RedirectIfAuthed, RequireAuth } from './auth/guards'
 import { AppLayout } from './components/AppLayout'
-import { Alert, ComingSoon } from './components/ui'
+import { Alert } from './components/ui'
 import { supabaseConfigured } from './lib/supabase'
 import { AdminAuditPage, AdminCatalogPage, AdminDashboardPage, AdminIntegrationsPage, AdminLinksPage, AdminUsersPage } from './pages/admin/Admin'
 import { DashboardPage } from './pages/app/Dashboard'
@@ -12,6 +12,8 @@ import { ModulePage } from './modules/ModulePage'
 import { NutritionPage } from './modules/nutrition/NutritionPage'
 import { HealthPage } from './modules/health/HealthPage'
 import { ExercisePage } from './modules/wellness/ExercisePage'
+import { ProAgendaPage, ProFinancePage } from './pages/pro/ProAgenda'
+import { CyclePage } from './modules/cycle/CyclePage'
 import { PsychPage } from './modules/psych/PsychPage'
 import { MyProfessionalsPage } from './pages/app/Professionals'
 import { SettingsPage } from './pages/app/Settings'
@@ -47,11 +49,12 @@ export default function App() {
             <Route index element={<DashboardPage />} />
             <Route path="caixa-de-entrada" element={<InboxPage />} />
             <Route path="assistente" element={<AssistantPage />} />
-            {Object.values(MODULES).filter((m) => m.key !== 'nutricao' && m.key !== 'saude' && m.key !== 'exercicios' && m.key !== 'psicanalise').map((m) => <Route key={m.key} path={m.key} element={<ModulePage key={m.key} config={m} />} />)}
+            {Object.values(MODULES).filter((m) => m.key !== 'nutricao' && m.key !== 'saude' && m.key !== 'exercicios' && m.key !== 'psicanalise' && m.key !== 'ciclo').map((m) => <Route key={m.key} path={m.key} element={<ModulePage key={m.key} config={m} />} />)}
             <Route path="nutricao" element={<NutritionPage />} />
             <Route path="saude" element={<HealthPage />} />
             <Route path="exercicios" element={<ExercisePage />} />
             <Route path="psicanalise" element={<PsychPage />} />
+            <Route path="ciclo" element={<CyclePage />} />
             <Route path="profissionais" element={<MyProfessionalsPage />} />
             <Route path="configuracoes" element={<SettingsPage />} />
             <Route path="sou-profissional" element={<BecomeProfessionalPage />} />
@@ -61,7 +64,8 @@ export default function App() {
             <Route index element={<ProDashboardPage />} />
             <Route path="clientes" element={<ProClientsPage />} />
             <Route path="clientes/:clientId" element={<ProClientDetailPage />} />
-            <Route path="agenda" element={<ComingSoon title="Agenda profissional" phase={3} />} />
+            <Route path="agenda" element={<ProAgendaPage />} />
+            <Route path="financeiro" element={<ProFinancePage />} />
             <Route path="perfil" element={<ProProfilePage />} />
           </Route>
 

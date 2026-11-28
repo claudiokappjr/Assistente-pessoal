@@ -1,6 +1,9 @@
-import { AlertTriangle, Check, CircleHelp, Inbox, Pencil, RotateCw, Send, Sparkles, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Check, CircleHelp, ExternalLink, Inbox, Pencil, RotateCw, Send, Sparkles, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
+import { MODULES, type Row } from '../../modules/config'
+import { RecordForm } from '../../modules/ModulePage'
 import { MODULE_ICONS } from '../../components/AppLayout'
 import { Alert, EmptyState, PageHeader, Spinner } from '../../components/ui'
 import { formatDateTime } from '../../lib/format'
@@ -44,6 +47,25 @@ const FIELD_LABEL: Record<string, string> = {
   local: 'Local', com_quem: 'Com quem', intensidade: 'Intensidade', medicamento: 'Medicamento', dose: 'Dose', relato: 'Relato',
   emocoes: 'Emoções', refeicao: 'Refeição', alimentos: 'Alimentos', quantidade_ml: 'Quantidade (ml)', data_inicio: 'Início',
   fluxo: 'Fluxo', sintomas: 'Sintomas', texto: 'Texto', tags: 'Tags',
+}
+
+// Onde cada registro confirmado foi salvo (para editar ou apagar depois).
+const DRAFT_TABLES: Record<string, { table: string; path: string }[]> = {
+  financas: [{ table: 'finance_transactions', path: '/app/financas' }], agenda: [{ table: 'agenda_events', path: '/app/agenda' }],
+  exercicios: [{ table: 'exercise_logs', path: '/app/exercicios' }], nutricao: [{ table: 'food_logs', path: '/app/nutricao' }],
+  saude: [{ table: 'health_entries', path: '/app/saude?aba=diario' }, { table: 'medications', path: '/app/saude?aba=medicamentos' }, { table: 'consultations', path: '/app/saude?aba=consultas' }],
+  psicanalise: [{ table: 'psy_entries', path: '/app/psicanalise' }], ciclo: [{ table: 'cycle_entries', path: '/app/ciclo' }],
+  memorias: [{ table: 'memory_entries', path: '/app/memorias' }],
+}
+async function findSaved(d: Pick<Draft, 'id' | 'module_key'>) {
+  for (const t of DRAFT_TABLES[d.module_key ?? ''] ?? []) {
+    const { data } = await supabase.from(t.table).select('*').eq('source_draft_id', d.id).maybeSingle()
+    if (data) return { ...t, row: data as Row }
+  }
+  return null
+}
+export async function deleteSaved(drafts: Pick<Draft, 'id' | 'module_key'>[]) {
+  for (const d of drafts) for (const t of DRAFT_TABLES[d.module_key ?? ''] ?? []) await supabase.from(t.table).delete().eq('source_draft_id', d.id)
 }
 
 const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' })
@@ -111,6 +133,7 @@ export function DraftCard({ d, onChange, moduleName }: { d: Draft; onChange: () 
     Object.fromEntries(Object.entries(d.data).map(([k, v]) => [k, k === 'valor_centavos' && typeof v === 'number' ? (v / 100).toFixed(2).replace('.', ',') : Array.isArray(v) ? v.join(', ') : v == null ? '' : String(v)])))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [saved, setSaved] = useState<Awaited<ReturnType<typeof findSaved>> | 'apagado' | null>(null)
   const Icon = (d.module_key && MODULE_ICONS[d.module_key]) || CircleHelp
   const lowConfidence = (d.confidence ?? 0) < 0.7
 
@@ -136,6 +159,23 @@ export function DraftCard({ d, onChange, moduleName }: { d: Draft; onChange: () 
     notifyDraftsChanged()
     onChange()
   }
+
+  async function editSaved() {
+    setBusy(true); setError('')
+    const f = await findSaved(d)
+    setBusy(false)
+    if (!f) return setSaved('apagado')
+    setSaved(f)
+  }
+  async function removeSaved() {
+    if (!confirm('Apagar este registro do módulo? Não dá para desfazer.')) return
+    setBusy(true); setError('')
+    await deleteSaved([d])
+    setBusy(false)
+    setSaved('apagado')
+    notifyDraftsChanged()
+  }
+  const savedCfg = saved && saved !== 'apagado' ? Object.values(MODULES).find((m) => m.table === saved.table) : undefined
 
   const entries = Object.entries(d.data)
   return (
@@ -168,6 +208,23 @@ export function DraftCard({ d, onChange, moduleName }: { d: Draft; onChange: () 
         <div className="mt-2.5 flex items-start gap-1.5 text-xs text-amber-800 dark:text-amber-300"><AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> {d.ambiguity}</div>
       )}
       {error && <div className="mt-2"><Alert>{error}</Alert></div>}
+
+      {d.status === 'confirmed' && (
+        saved === 'apagado'
+          ? <div className="mt-2 text-xs text-stone-500">Registro apagado do módulo.</div>
+          : (
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button className="btn-outline !px-3 !py-1.5" disabled={busy} onClick={() => void editSaved()}>{busy ? <Spinner /> : <Pencil className="size-4" />} Editar</button>
+              <button className="btn-ghost !px-3 !py-1.5 text-red-600" disabled={busy} onClick={() => void removeSaved()}><Trash2 className="size-4" /> Apagar</button>
+            </div>
+          )
+      )}
+      {saved && saved !== 'apagado' && !savedCfg && (
+        <div className="mt-2 text-sm">Este registro se edita na própria tela: <Link className="inline-flex items-center gap-1 font-medium text-brand-700 underline dark:text-brand-300" to={saved.path}>abrir <ExternalLink className="size-3.5" /></Link></div>
+      )}
+      {saved && saved !== 'apagado' && savedCfg && (
+        <RecordForm config={savedCfg} initial={saved.row} onClose={() => setSaved(null)} onSaved={() => { setSaved(null); onChange() }} />
+      )}
 
       {d.status === 'pending' && (
         <div className="mt-3 flex flex-wrap gap-2">
@@ -225,10 +282,25 @@ export function InboxPage() {
     setReprocessing(null)
     void load()
   }
-  async function remove(id: string) {
-    if (!confirm('Apagar esta mensagem e os registros pendentes dela?')) return
-    await supabase.from('assistant_messages').delete().eq('id', id)
+  async function remove(m: Message) {
+    const done = m.assistant_drafts.filter((d) => d.status === 'confirmed')
+    if (!confirm('Apagar esta mensagem?')) return
+    if (done.length && confirm(`Apagar também ${done.length === 1 ? 'o registro que ela gerou' : `os ${done.length} registros que ela gerou`} nos módulos? (Cancelar = manter os registros)`)) await deleteSaved(done)
+    await supabase.from('assistant_messages').delete().eq('id', m.id)
+    notifyDraftsChanged()
     void load()
+  }
+  const [editingMsg, setEditingMsg] = useState<{ id: string; text: string } | null>(null)
+  const [msgError, setMsgError] = useState('')
+  async function saveEdit() {
+    if (!editingMsg) return
+    setMsgError('')
+    const { error } = await supabase.rpc('edit_assistant_message', { _id: editingMsg.id, _text: editingMsg.text })
+    if (error) return setMsgError(errorMessage(error))
+    const id = editingMsg.id
+    setEditingMsg(null)
+    await reprocess(id)
+    notifyDraftsChanged()
   }
 
   return (
@@ -260,10 +332,25 @@ export function InboxPage() {
       <div className="space-y-4">
         {shown.map((m) => (
           <article key={m.id} className="card !p-4">
-            <div className="flex items-start justify-between gap-3">
-              <p className="whitespace-pre-wrap text-[15px]">“{m.content_text}”</p>
-              <button className="btn-ghost !p-1.5 text-stone-400" onClick={() => void remove(m.id)} aria-label="Apagar mensagem"><Trash2 className="size-4" /></button>
-            </div>
+            {editingMsg?.id === m.id ? (
+              <div className="space-y-2">
+                <textarea className="input min-h-20" value={editingMsg.text} onChange={(e) => setEditingMsg({ id: m.id, text: e.target.value })} autoFocus />
+                {msgError && <Alert>{msgError}</Alert>}
+                <div className="flex gap-2">
+                  <button className="btn-primary !px-3 !py-1.5" onClick={() => void saveEdit()}><Check className="size-4" /> Salvar e reler</button>
+                  <button className="btn-ghost !px-3 !py-1.5" onClick={() => setEditingMsg(null)}><X className="size-4" /> Cancelar</button>
+                </div>
+                {m.assistant_drafts.some((d) => d.status === 'confirmed') && <p className="text-xs text-stone-500">Os registros já confirmados continuam salvos; edite ou apague cada um abaixo, se precisar.</p>}
+              </div>
+            ) : (
+              <div className="flex items-start justify-between gap-3">
+                <p className="whitespace-pre-wrap text-[15px]">“{m.content_text}”</p>
+                <div className="flex shrink-0">
+                  {m.status !== 'processing' && <button className="btn-ghost !p-1.5 text-stone-400" onClick={() => setEditingMsg({ id: m.id, text: m.content_text ?? '' })} aria-label="Editar mensagem"><Pencil className="size-4" /></button>}
+                  <button className="btn-ghost !p-1.5 text-stone-400" onClick={() => void remove(m)} aria-label="Apagar mensagem"><Trash2 className="size-4" /></button>
+                </div>
+              </div>
+            )}
             <div className="mt-1 text-xs text-stone-500">{formatDateTime(m.created_at)}</div>
 
             {m.status === 'failed' && (

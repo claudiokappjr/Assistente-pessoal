@@ -689,4 +689,33 @@ insert into public.psy_entries (kind, content) values ('insight', 'Percebi algo'
 select test.ok((select ai_status from public.psy_entries where content = 'Percebi algo') is null, 'Insight não passa pela IA de sonhos');
 rollback;
 
+-- Agenda profissional: Bruno marca consultas com cliente vinculado ou avulso; ninguém mais vê.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+insert into public.pro_appointments (client_id, client_name, starts_at, price_cents) values ('00000000-0000-0000-0000-0000000000c1', 'Ciro', now() + interval '1 day', 20000);
+insert into public.pro_appointments (client_name, starts_at, price_cents, payment_status) values ('Avulso', now() - interval '1 day', 15000, 'pago');
+select test.ok((select paid_on is not null from public.pro_appointments where client_name = 'Avulso'), 'Pagamento guarda a data');
+update public.pro_appointments set payment_status = 'pendente' where client_name = 'Avulso';
+select test.ok((select paid_on is null from public.pro_appointments where client_name = 'Avulso'), 'Desfazer pagamento limpa a data');
+select test.fails($$insert into public.pro_appointments (client_id, client_name, starts_at) values ('00000000-0000-0000-0000-0000000000a1', 'X', now())$$, 'Não agenda cliente que não é seu');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+select test.ok((select count(*) from public.pro_appointments) = 0, 'Outro profissional não vê a agenda');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select test.ok((select count(*) from public.pro_appointments) = 0, 'Cliente não vê anotações/valores da agenda do profissional');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select test.ok((select count(*) from public.pro_appointments) = 0, 'Admin não vê a agenda profissional');
+rollback;
+
+-- Editar mensagem enviada: só o dono.
+insert into public.assistant_messages (id, owner_id, content_text, status) values ('00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-00000000000a', 'gastei 50', 'processed');
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select public.edit_assistant_message('00000000-0000-0000-0000-0000000000e1', 'gastei 60 no mercado');
+select test.ok((select content_text from public.assistant_messages where id = '00000000-0000-0000-0000-0000000000e1') = 'gastei 60 no mercado', 'Dono edita a própria mensagem');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+select test.fails($$select public.edit_assistant_message('00000000-0000-0000-0000-0000000000e1', 'hack')$$, 'Ninguém edita mensagem alheia');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'
