@@ -13,9 +13,19 @@ export function VideoCallPage() {
   const [error, setError] = useState('')
   useEffect(() => {
     void (async () => {
-      const { data, error } = await supabase.functions.invoke('video-room', { body: { appointment_id: id } })
+      // Sessão aberta há muito tempo (ex.: tablet) pode estar com o acesso vencido: renova e tenta de novo.
+      const call = async () => {
+        const { data: s } = await supabase.auth.getSession()
+        return supabase.functions.invoke('video-room', { body: { appointment_id: id }, headers: s.session ? { Authorization: `Bearer ${s.session.access_token}` } : undefined })
+      }
+      let { data, error } = await call()
+      if (error && (error as { context?: Response }).context?.status === 401) {
+        await supabase.auth.refreshSession()
+        ;({ data, error } = await call())
+      }
       if (error) {
         let d = 'Não consegui abrir a chamada agora.'
+        if ((error as { context?: Response }).context?.status === 401) return setError('Sua sessão expirou. Saia e entre de novo no app para abrir a chamada.')
         try {
           const b = await (error as { context?: Response }).context?.json()
           d = b?.error ?? d
