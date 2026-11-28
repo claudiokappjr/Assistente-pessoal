@@ -82,5 +82,5 @@ Deno.serve(async (req) => {
     console.error('daily token', t.status, JSON.stringify(t.data))
     return json({ error: 'Não consegui liberar sua entrada agora.' }, 502)
   }
-  return json({ url: `${url}?t=${t.data.token}` })
+  return json({ url: `${url}?t=${t.data.token}`, role: isPro ? 'pro' : 'client', client_id: isPro ? a.client_id : null, client_name: isPro ? a.client_name : null })
 })

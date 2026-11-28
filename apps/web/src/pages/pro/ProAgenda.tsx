@@ -1,4 +1,4 @@
-import { CalendarDays, Check, ChevronLeft, ChevronRight, CircleDollarSign, Pencil, Plus, Trash2, UserX, Video, X } from 'lucide-react'
+import { CalendarDays, Check, NotebookPen, ChevronLeft, ChevronRight, CircleDollarSign, Pencil, Plus, Trash2, UserX, Video, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
@@ -181,6 +181,7 @@ function AppointmentCard({ a, onEdit, onChanged }: { a: Appointment; onEdit: () 
       {a.status !== 'cancelada' && (
         <div className="mt-2 flex flex-wrap gap-1.5 pl-[68px]">
           {a.mode === 'online' && a.status === 'agendada' && <Link to={`/pro/consulta/${a.id}`} className="btn-primary !px-2.5 !py-1 text-xs"><Video className="size-3.5" /> Entrar na chamada</Link>}
+          {a.client_id && <Link to={`/pro/clientes/${a.client_id}?prontuario=1&consulta=${a.id}`} className="btn-outline !px-2.5 !py-1 text-xs"><NotebookPen className="size-3.5" /> Prontuário</Link>}
           {a.status === 'agendada' && isPast && <button className="btn-outline !px-2.5 !py-1 text-xs" onClick={() => void act({ status: 'realizada' })}><Check className="size-3.5" /> Realizada</button>}
           {a.status === 'agendada' && isPast && <button className="btn-ghost !px-2.5 !py-1 text-xs" onClick={() => void act({ status: 'faltou' })}><UserX className="size-3.5" /> Faltou</button>}
           {a.payment_status === 'pendente' && a.price_cents != null && <button className="btn-outline !px-2.5 !py-1 text-xs" onClick={() => void act({ payment_status: 'pago' })}><CircleDollarSign className="size-3.5" /> Marcar pago</button>}

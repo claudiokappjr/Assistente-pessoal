@@ -1,52 +1,96 @@
-import { ArrowLeft, CalendarDays, Video } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { CalendarDays, Maximize2, Minimize2, NotebookPen, PhoneOff, Video } from 'lucide-react'
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Alert, Spinner } from '../components/ui'
 import { supabase } from '../lib/supabase'
 import { todayISO } from '../modules/config'
 
-/** Chamada de vídeo da consulta, dentro do app (sala privada do Daily). */
+// ------------------------------------------------------------------ chamada global (flutuante)
+// A chamada fica num lugar fixo do app (fora das telas), então a pessoa pode navegar
+// por todos os menus sem derrubar o vídeo. Só muda o tamanho da janela.
+interface Call { appointmentId: string; url: string; role: 'pro' | 'client'; clientId: string | null; clientName: string | null }
+interface CallCtx { call: Call | null; size: 'grande' | 'pequena'; setSize: (s: 'grande' | 'pequena') => void; start: (id: string) => Promise<string | null>; end: () => void }
+const Ctx = createContext<CallCtx | null>(null)
+export const useCall = () => useContext(Ctx)!
+
+export function CallProvider({ children }: { children: ReactNode }) {
+  const [call, setCall] = useState<Call | null>(null)
+  const [size, setSize] = useState<'grande' | 'pequena'>('grande')
+  const start = useCallback(async (id: string) => {
+    if (call?.appointmentId === id) { setSize('grande'); return null }
+    // Sessão aberta há muito tempo (ex.: tablet) pode estar vencida: renova e tenta de novo.
+    const invoke = async () => {
+      const { data: s } = await supabase.auth.getSession()
+      return supabase.functions.invoke('video-room', { body: { appointment_id: id }, headers: s.session ? { Authorization: `Bearer ${s.session.access_token}` } : undefined })
+    }
+    let { data, error } = await invoke()
+    if (error && (error as { context?: Response }).context?.status === 401) {
+      await supabase.auth.refreshSession()
+      ;({ data, error } = await invoke())
+    }
+    if (error) {
+      const ctx = (error as { context?: Response }).context
+      if (ctx?.status === 401) return 'Sua sessão expirou. Saia e entre de novo no app para abrir a chamada.'
+      try {
+        const b = await ctx?.json()
+        let d = b?.error ?? 'Não consegui abrir a chamada agora.'
+        if (b?.opens_at) d += ` Ela abre às ${new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date(b.opens_at))}.`
+        return d
+      } catch { return 'Não consegui abrir a chamada agora.' }
+    }
+    setCall({ appointmentId: id, url: data.url, role: data.role, clientId: data.client_id ?? null, clientName: data.client_name ?? null })
+    setSize('grande')
+    return null
+  }, [call])
+  const end = useCallback(() => { if (confirm('Sair da chamada?')) setCall(null) }, [])
+  return <Ctx.Provider value={{ call, size, setSize, start, end }}>{children}<FloatingCall /></Ctx.Provider>
+}
+
+function FloatingCall() {
+  const { call, size, setSize, end } = useCall()
+  const navigate = useNavigate()
+  if (!call) return null
+  const big = size === 'grande'
+  const prontuario = call.role === 'pro' && call.clientId ? `/pro/clientes/${call.clientId}?prontuario=1&consulta=${call.appointmentId}` : null
+  return (
+    <div className={`fixed z-[60] flex flex-col overflow-hidden rounded-2xl border border-stone-700 bg-stone-950 shadow-2xl transition-all duration-300 ${big
+      ? 'inset-x-2 bottom-20 top-16 lg:inset-x-auto lg:bottom-4 lg:right-4 lg:top-auto lg:h-[min(560px,75vh)] lg:w-[min(760px,calc(100vw-20rem))]'
+      : 'bottom-20 right-3 h-44 w-60 lg:bottom-4 lg:left-72 lg:right-auto lg:h-52 lg:w-80'}`}>
+      <div className="flex items-center gap-1 bg-stone-900 px-2 py-1.5 text-xs text-white">
+        <Video className="size-3.5 text-emerald-400" />
+        <span className="min-w-0 flex-1 truncate">{call.clientName ? `Consulta · ${call.clientName}` : 'Consulta por vídeo'}</span>
+        {prontuario && <button className="rounded-md px-2 py-1 hover:bg-white/10" onClick={() => { setSize('pequena'); navigate(prontuario) }} title="Abrir prontuário"><NotebookPen className="size-4" /></button>}
+        <button className="rounded-md px-2 py-1 hover:bg-white/10" onClick={() => setSize(big ? 'pequena' : 'grande')} title={big ? 'Diminuir e navegar' : 'Ampliar'}>{big ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}</button>
+        <button className="rounded-md px-2 py-1 text-red-300 hover:bg-red-500/20" onClick={end} title="Sair da chamada"><PhoneOff className="size-4" /></button>
+      </div>
+      <iframe title="Consulta por vídeo" src={call.url} allow="camera; microphone; fullscreen; display-capture; autoplay; speaker-selection" className="w-full flex-1 bg-stone-950" />
+    </div>
+  )
+}
+
+/** Abre a chamada (a janela fica flutuando enquanto a pessoa navega). */
 export function VideoCallPage() {
   const { id } = useParams()
-  const navigate = useNavigate()
-  const [url, setUrl] = useState<string | null>(null)
+  const { start, call, setSize } = useCall()
   const [error, setError] = useState('')
-  useEffect(() => {
-    void (async () => {
-      // Sessão aberta há muito tempo (ex.: tablet) pode estar com o acesso vencido: renova e tenta de novo.
-      const call = async () => {
-        const { data: s } = await supabase.auth.getSession()
-        return supabase.functions.invoke('video-room', { body: { appointment_id: id }, headers: s.session ? { Authorization: `Bearer ${s.session.access_token}` } : undefined })
-      }
-      let { data, error } = await call()
-      if (error && (error as { context?: Response }).context?.status === 401) {
-        await supabase.auth.refreshSession()
-        ;({ data, error } = await call())
-      }
-      if (error) {
-        let d = 'Não consegui abrir a chamada agora.'
-        if ((error as { context?: Response }).context?.status === 401) return setError('Sua sessão expirou. Saia e entre de novo no app para abrir a chamada.')
-        try {
-          const b = await (error as { context?: Response }).context?.json()
-          d = b?.error ?? d
-          if (b?.opens_at) d += ` Ela abre às ${new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date(b.opens_at))}.`
-        } catch { /* sem corpo */ }
-        return setError(d)
-      }
-      setUrl(data.url)
-    })()
-  }, [id])
+  const [busy, setBusy] = useState(true)
+  useEffect(() => { void start(id!).then((e) => { setBusy(false); if (e) setError(e) }) }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const prontuario = call?.role === 'pro' && call.clientId ? `/pro/clientes/${call.clientId}?prontuario=1&consulta=${call.appointmentId}` : null
   return (
-    <div className="flex h-[calc(100dvh-8rem)] flex-col">
-      <div className="mb-3 flex items-center gap-2">
-        <button className="btn-ghost !p-2" onClick={() => navigate(-1)} aria-label="Voltar"><ArrowLeft className="size-5" /></button>
-        <h1 className="flex items-center gap-2 font-display text-xl font-semibold"><Video className="size-5 text-brand-600" /> Consulta por vídeo</h1>
-      </div>
-      {error ? <Alert kind="info">{error}</Alert> : !url ? <div className="flex flex-1 items-center justify-center gap-2 text-stone-500"><Spinner /> Abrindo a sala…</div> : (
-        <iframe title="Consulta por vídeo" src={url} allow="camera; microphone; fullscreen; display-capture; autoplay; speaker-selection"
-          className="w-full flex-1 rounded-2xl border border-stone-200 bg-stone-950 dark:border-stone-800" />
-      )}
-      <p className="mt-2 text-xs text-stone-500">Sala privada desta consulta: só você e {url ? 'a outra pessoa da consulta' : 'quem participa'} podem entrar. Nada é gravado.</p>
+    <div>
+      <h1 className="mb-4 flex items-center gap-2 font-display text-2xl font-semibold"><Video className="size-6 text-brand-600" /> Consulta por vídeo</h1>
+      {busy ? <div className="flex items-center gap-2 text-stone-500"><Spinner /> Abrindo a sala…</div>
+        : error ? <Alert kind="info">{error}</Alert>
+          : (
+            <div className="card space-y-3">
+              <p>A chamada está aberta. Você pode <b>navegar pelo app normalmente</b>: use <Minimize2 className="inline size-4" /> para deixar o vídeo pequeno no canto e <Maximize2 className="inline size-4" /> para ampliar.</p>
+              <div className="flex flex-wrap gap-2">
+                {prontuario && <Link to={prontuario} onClick={() => setSize('pequena')} className="btn-primary"><NotebookPen className="size-4" /> Abrir prontuário de {call?.clientName}</Link>}
+                <button className="btn-outline" onClick={() => setSize('pequena')}><Minimize2 className="size-4" /> Diminuir o vídeo</button>
+              </div>
+            </div>
+          )}
+      <p className="mt-3 text-xs text-stone-500">Sala privada desta consulta: só quem participa dela pode entrar. Nada é gravado.</p>
     </div>
   )
 }

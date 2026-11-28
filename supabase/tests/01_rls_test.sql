@@ -758,4 +758,20 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 select test.ok((select count(*) from public.my_appointments()) = 0, 'Outra pessoa não vê a consulta');
 rollback;
 
+-- Prontuário: só o profissional autor lê; cliente vinculado obrigatório.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+insert into public.clinical_notes (client_id, content, tags, mood, items) values ('00000000-0000-0000-0000-0000000000c1', 'Primeira sessão', '{ansiedade,trabalho}', 6, '[{"tipo":"sonho","texto":"porta"}]');
+select test.ok((select count(*) from public.clinical_notes) = 1, 'Profissional escreve no prontuário do cliente');
+select test.fails($$insert into public.clinical_notes (client_id, content) values ('00000000-0000-0000-0000-0000000000a1', 'x')$$, 'Não escreve prontuário de quem não é cliente');
+select test.fails($$insert into public.clinical_notes (client_id, content, mood) values ('00000000-0000-0000-0000-0000000000c1', 'x', 11)$$, 'Escala fora de 0 a 10 é recusada');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+select test.ok((select count(*) from public.clinical_notes) = 0, 'Outro profissional não vê o prontuário');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select test.ok((select count(*) from public.clinical_notes) = 0, 'Paciente não vê o prontuário');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select test.ok((select count(*) from public.clinical_notes) = 0, 'Admin não vê o prontuário');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

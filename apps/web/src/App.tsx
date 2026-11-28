@@ -13,7 +13,7 @@ import { NutritionPage } from './modules/nutrition/NutritionPage'
 import { HealthPage } from './modules/health/HealthPage'
 import { ExercisePage } from './modules/wellness/ExercisePage'
 import { ProAgendaPage, ProFinancePage } from './pages/pro/ProAgenda'
-import { VideoCallPage } from './pages/VideoCall'
+import { CallProvider, VideoCallPage } from './pages/VideoCall'
 import { CyclePage } from './modules/cycle/CyclePage'
 import { PsychPage } from './modules/psych/PsychPage'
 import { MyProfessionalsPage } from './pages/app/Professionals'
@@ -35,6 +35,7 @@ export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
+        <CallProvider>
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/profissionais" element={<ProfessionalsCatalogPage />} />
@@ -83,6 +84,7 @@ export default function App() {
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </CallProvider>
       </BrowserRouter>
     </AuthProvider>
   )

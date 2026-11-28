@@ -1,6 +1,6 @@
-import { ArrowLeft, ChevronRight, Clock, Lock, MailPlus, Users } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Clock, Lock, MailPlus, NotebookPen, Users } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { Link as RouterLink, useNavigate, useParams } from 'react-router-dom'
+import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
 import { Alert, EmptyState, PageHeader, Spinner, Stat } from '../../components/ui'
 import { formatDate } from '../../lib/format'
@@ -14,6 +14,7 @@ import { NutritionPage } from '../../modules/nutrition/NutritionPage'
 import { HealthPage } from '../../modules/health/HealthPage'
 import { CyclePage } from '../../modules/cycle/CyclePage'
 import { TodayAppointments } from './ProAgenda'
+import { ProntuarioPanel } from './Prontuario'
 import { ProAccessRequest } from '../../components/AccessRequests'
 import { ExercisePage } from '../../modules/wellness/ExercisePage'
 import { PsychPage } from '../../modules/psych/PsychPage'
@@ -334,6 +335,9 @@ export function ProClientDetailPage() {
   const [consents, setConsents] = useState<Consent[]>([])
   const [modules, setModules] = useState<Module[]>([])
   const [tab, setTab] = useState<string | null>(null)
+  const [params, setParams] = useSearchParams()
+  const showChart = params.get('prontuario') === '1'
+  const setChart = (open: boolean) => { const p = new URLSearchParams(params); if (open) p.set('prontuario', '1'); else p.delete('prontuario'); setParams(p, { replace: true }) }
 
   useEffect(() => {
     const uid = session!.user.id
@@ -358,10 +362,11 @@ export function ProClientDetailPage() {
   const allowed = consented.filter((m) => contracted.has(m.key))
   const notContracted = consented.filter((m) => !contracted.has(m.key))
   return (
-    <div>
+    <div className={showChart ? 'lg:mr-[440px] xl:mr-[400px]' : ''}>
+      {showChart && link && link.status !== 'ended' && <ProntuarioPanel clientId={clientId!} clientName={name ?? 'Cliente'} appointmentId={params.get('consulta')} consented={allowed.map((m) => m.key)} onClose={() => setChart(false)} />}
       <RouterLink to="/pro/clientes" className="btn-ghost mb-3 !px-2"><ArrowLeft className="size-4" /> Clientes</RouterLink>
       <PageHeader title={name ?? 'Cliente'} subtitle={link?.status === 'active' ? `Cliente desde ${formatDate(link.accepted_at)} · somente leitura` : 'Vínculo não está ativo'}
-        actions={link && link.status !== 'ended' && <div className="flex flex-wrap justify-end gap-2"><AccessLinkButton userId={clientId!} name={name ?? 'Cliente'} className="btn-outline" /></div>} />
+        actions={link && link.status !== 'ended' && <div className="flex flex-wrap justify-end gap-2"><button className={showChart ? 'btn-outline' : 'btn-primary'} onClick={() => setChart(!showChart)}><NotebookPen className="size-4" /> Prontuário</button><AccessLinkButton userId={clientId!} name={name ?? 'Cliente'} className="btn-outline" /></div>} />
       {link?.status === 'invited' && <div className="mb-4"><Alert kind="info">O cliente ainda não aceitou o convite. Se ele não conseguiu entrar, gere um novo link de acesso e envie por WhatsApp.</Alert></div>}
       {(link?.status === 'active' || link?.status === 'invited') && (
         <ProAccessRequest clientId={clientId!} proId={session!.user.id} contracted={[...contracted]} consented={consents.map((c) => c.module_key)} modules={modules} onChanged={() => undefined} />
