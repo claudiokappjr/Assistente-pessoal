@@ -774,4 +774,36 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
 select test.ok((select count(*) from public.clinical_notes) = 0, 'Admin não vê o prontuário');
 rollback;
 
+-- Cobrança: créditos, baixa e visão do paciente.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+insert into public.client_credits (client_id, kind, quantity, amount_cents) values ('00000000-0000-0000-0000-0000000000c1', 'compra', 4, 60000);
+select test.fails($$insert into public.client_credits (client_id, kind, quantity, appointment_id) select '00000000-0000-0000-0000-0000000000c1', 'uso', -1, null$$, 'Profissional não lança uso de crédito à mão');
+select test.fails($$insert into public.client_credits (client_id, kind, quantity) values ('00000000-0000-0000-0000-0000000000a1', 'compra', 1)$$, 'Não vende crédito para quem não é cliente');
+insert into public.pro_appointments (id, client_id, client_name, starts_at, billing_mode) values ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-0000000000c1', 'Ciro', now() - interval '1 hour', 'credito');
+select test.ok((select payment_status from public.pro_appointments where id = '00000000-0000-0000-0000-0000000000d1') = 'credito', 'Consulta no crédito não fica como dívida');
+update public.pro_appointments set status = 'realizada' where id = '00000000-0000-0000-0000-0000000000d1';
+select test.ok((select sum(quantity) from public.client_credits where client_id = '00000000-0000-0000-0000-0000000000c1') = 3, 'Consulta realizada usa 1 crédito');
+update public.pro_appointments set status = 'realizada', notes = 'x' where id = '00000000-0000-0000-0000-0000000000d1';
+select test.ok((select sum(quantity) from public.client_credits where client_id = '00000000-0000-0000-0000-0000000000c1') = 3, 'Não desconta duas vezes');
+update public.pro_appointments set status = 'agendada' where id = '00000000-0000-0000-0000-0000000000d1';
+select test.ok((select sum(quantity) from public.client_credits where client_id = '00000000-0000-0000-0000-0000000000c1') = 4, 'Desfazer devolve o crédito');
+select test.fails($$insert into public.pro_appointments (client_name, starts_at, billing_mode) values ('Avulso', now(), 'credito')$$, 'Crédito exige cliente cadastrado');
+insert into public.pro_billing_settings (pix_key) values ('pix@exemplo.com');
+insert into public.pro_appointments (id, client_id, client_name, starts_at, price_cents, payment_request, status) values ('00000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-0000000000c1', 'Ciro', now() - interval '2 hours', 25000, 'pix', 'realizada');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select test.ok((select payment_status from public.my_appointments() where id = '00000000-0000-0000-0000-0000000000d2') = 'pendente'
+  and (select pix_key from public.my_appointments() where id = '00000000-0000-0000-0000-0000000000d2') = 'pix@exemplo.com', 'Paciente vê o que deve e a chave Pix');
+select test.ok((select balance from public.my_credit_balances()) = 4, 'Paciente vê o saldo de créditos');
+select test.fails($$insert into public.client_credits (owner_id, client_id, kind, quantity) values ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000c1', 'compra', 10)$$, 'Paciente não cria crédito para si');
+select public.confirm_appointment('00000000-0000-0000-0000-0000000000d2');
+select test.ok((select client_confirmed_at is not null from public.my_appointments() where id = '00000000-0000-0000-0000-0000000000d2'), 'Paciente confirma a consulta realizada');
+select test.fails($$select public.confirm_appointment('00000000-0000-0000-0000-0000000000d1')$$, 'Não confirma consulta que não foi realizada');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select test.ok((select count(*) from public.client_credits) = 0 and (select count(*) from public.my_credit_balances()) = 0, 'Outra pessoa não vê créditos alheios');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select test.ok((select count(*) from public.client_credits) = 0, 'Admin não vê créditos');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

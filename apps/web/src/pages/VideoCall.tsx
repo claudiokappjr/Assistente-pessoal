@@ -112,7 +112,7 @@ export function MyAppointmentsCard() {
   }
   return (
     <section className="card mb-6">
-      <h3 className="mb-2 flex items-center gap-2 font-medium"><CalendarDays className="size-4 text-brand-600" /> Suas consultas</h3>
+      <h3 className="mb-2 flex items-center gap-2 font-medium"><CalendarDays className="size-4 text-brand-600" /> Suas consultas<Link to="/app/consultas" className="ml-auto text-sm font-normal text-brand-700 underline dark:text-brand-300">ver tudo</Link></h3>
       <ul className="space-y-2">
         {next.map((a) => {
           const open = new Date(a.starts_at).getTime() - 15 * 60_000 <= now

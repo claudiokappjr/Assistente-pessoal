@@ -1,5 +1,5 @@
 import {
-  Activity, Apple, BarChart3, Brain, Briefcase, CalendarDays, CircleUser, Dumbbell, HeartPulse, Home, Inbox,
+  Activity, Apple, BarChart3, CalendarCheck, Brain, Briefcase, CalendarDays, CircleUser, Dumbbell, HeartPulse, Home, Inbox,
   LayoutGrid, Link2, LogOut, Menu, MessageCircle, Moon, ScrollText, Settings, Shield, Sparkles, UserPlus, Users, Wallet, X,
   type LucideIcon,
 } from 'lucide-react'
@@ -30,6 +30,7 @@ const NAV: Record<Area, Item[]> = {
     { to: '/app/exercicios', label: 'Exercícios', icon: Dumbbell, module: 'exercicios' },
     { to: '/app/ciclo', label: 'Ciclo', icon: Activity, module: 'ciclo' },
     { to: '/app/memorias', label: 'Memórias', icon: Sparkles, module: 'memorias' },
+    { to: '/app/consultas', label: 'Minhas consultas', icon: CalendarCheck },
     { to: '/app/profissionais', label: 'Meus profissionais', icon: Users },
     { to: '/app/configuracoes', label: 'Configurações', icon: Settings },
   ],

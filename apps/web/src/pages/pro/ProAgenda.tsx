@@ -10,7 +10,20 @@ import { BarChart, MeterBar, useCountUp } from '../../modules/wellness/charts'
 export interface Appointment {
   id: string; owner_id: string; client_id: string | null; client_name: string; starts_at: string; duration_min: number
   mode: 'presencial' | 'online'; location: string | null; status: 'agendada' | 'realizada' | 'cancelada' | 'faltou'
-  price_cents: number | null; payment_status: 'pendente' | 'pago' | 'isento'; paid_on: string | null; payment_method: string | null; notes: string | null
+  price_cents: number | null; payment_status: 'pendente' | 'pago' | 'isento' | 'credito'; paid_on: string | null; payment_method: string | null; notes: string | null
+  billing_mode: 'avulso' | 'credito' | 'cartao'; payment_request: 'pix' | 'boleto' | null; payment_info: string | null; client_confirmed_at: string | null
+}
+export const BILLING: Record<Appointment['billing_mode'], string> = { avulso: 'Avulsa (Pix ou boleto)', credito: 'Crédito antecipado (pacote)', cartao: 'Cartão ao realizar' }
+
+/** Saldo de créditos de um cliente e quantas consultas no crédito ainda vão acontecer. */
+export async function creditStatus(clientId: string, exceptId?: string) {
+  const [c, a] = await Promise.all([
+    supabase.from('client_credits').select('quantity').eq('client_id', clientId),
+    supabase.from('pro_appointments').select('id').eq('client_id', clientId).eq('billing_mode', 'credito').eq('status', 'agendada'),
+  ])
+  const balance = (c.data ?? []).reduce((s, r) => s + r.quantity, 0)
+  const reserved = (a.data ?? []).filter((r) => r.id !== exceptId).length
+  return { balance, reserved, free: balance - reserved }
 }
 
 // ------------------------------------------------------------------ datas no fuso de São Paulo
@@ -36,6 +49,7 @@ export const STATUS: Record<Appointment['status'], { label: string; cls: string 
 const PAY: Record<Appointment['payment_status'], { label: string; cls: string }> = {
   pendente: { label: 'A receber', cls: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300' },
   pago: { label: 'Pago', cls: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' },
+  credito: { label: 'Crédito', cls: 'bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-300' },
   isento: { label: 'Sem cobrança', cls: 'bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-400' },
 }
 
@@ -72,7 +86,21 @@ function AppointmentForm({ initial, day, onClose, onSaved }: { initial: Appointm
     date: lp?.date ?? day, time: lp?.time ?? '09:00', duration_min: String(initial?.duration_min ?? 50), mode: initial?.mode ?? 'presencial',
     location: initial?.location ?? '', status: initial?.status ?? 'agendada', price: initial?.price_cents != null ? (initial.price_cents / 100).toFixed(2).replace('.', ',') : '',
     payment_status: initial?.payment_status ?? 'pendente', paid_on: initial?.paid_on ?? '', payment_method: initial?.payment_method ?? '', notes: initial?.notes ?? '',
+    billing_mode: initial?.billing_mode ?? 'avulso', payment_request: initial?.payment_request ?? '', payment_info: initial?.payment_info ?? '',
   })
+  // Modo de cobrança padrão do profissional (novas consultas).
+  useEffect(() => {
+    if (initial) return
+    void supabase.from('pro_billing_settings').select('default_billing_mode').maybeSingle().then(({ data }) => {
+      if (data?.default_billing_mode && data.default_billing_mode !== 'cartao') setF((x) => ({ ...x, billing_mode: data.default_billing_mode }))
+    })
+  }, [initial])
+  const linkedId = f.client && f.client !== 'avulso' ? f.client : null
+  const [credit, setCredit] = useState<{ balance: number; free: number } | null>(null)
+  useEffect(() => {
+    setCredit(null)
+    if (f.billing_mode === 'credito' && linkedId) void creditStatus(linkedId, initial?.id).then(setCredit)
+  }, [f.billing_mode, linkedId, initial?.id])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }))
@@ -82,6 +110,9 @@ function AppointmentForm({ initial, day, onClose, onSaved }: { initial: Appointm
     const linked = f.client && f.client !== 'avulso' ? clients.find((c) => c.id === f.client) : null
     const name = linked?.name ?? f.client_name.trim()
     if (!name) return setError('Escolha o cliente ou escreva o nome.')
+    if (f.billing_mode === 'credito' && !linked) return setError('Consulta no crédito precisa de um cliente cadastrado.')
+    if (f.billing_mode === 'credito' && f.status === 'agendada' && (!initial || initial.status !== 'agendada' || initial.billing_mode !== 'credito') && credit && credit.free < 1)
+      return setError('Este cliente não tem créditos livres. Lance a compra de um pacote em Financeiro → Créditos antes de agendar.')
     const price = f.price.trim() ? Math.round(Number(f.price.replace(/\./g, '').replace(',', '.')) * 100) : null
     if (price != null && !Number.isFinite(price)) return setError('Valor inválido. Use o formato 200,00')
     const row = {
@@ -89,6 +120,8 @@ function AppointmentForm({ initial, day, onClose, onSaved }: { initial: Appointm
       duration_min: Number(f.duration_min) || 50, mode: f.mode, location: f.location.trim() || null, status: f.status, price_cents: price,
       payment_status: f.payment_status, paid_on: f.payment_status === 'pago' ? (f.paid_on || null) : null,
       payment_method: f.payment_method.trim() || null, notes: f.notes.trim() || null,
+      billing_mode: f.billing_mode, payment_request: f.billing_mode === 'avulso' && f.payment_request ? f.payment_request : null,
+      payment_info: f.billing_mode === 'avulso' && f.payment_request === 'boleto' ? f.payment_info.trim() || null : null,
     }
     setBusy(true)
     const { error } = initial ? await supabase.from('pro_appointments').update(row).eq('id', initial.id) : await supabase.from('pro_appointments').insert(row)
@@ -128,19 +161,34 @@ function AppointmentForm({ initial, day, onClose, onSaved }: { initial: Appointm
         {f.mode === 'online'
           ? <p className="rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:bg-sky-950/40 dark:text-sky-200"><Video className="mr-1 inline size-3.5" />A chamada de vídeo é feita aqui no app. Se a pessoa tiver cadastro, o botão "Entrar" aparece para ela também.</p>
           : <label className="block"><span className="label">Local</span><input className="input" value={f.location} onChange={set('location')} /></label>}
-        <div className="grid grid-cols-2 gap-2">
-          <label className="block"><span className="label">Situação</span>
-            <select className="input" value={f.status} onChange={set('status')}>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></label>
+        <label className="block"><span className="label">Situação</span>
+          <select className="input" value={f.status} onChange={set('status')}>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></label>
+        <label className="block"><span className="label">Cobrança</span>
+          <select className="input" value={f.billing_mode} onChange={set('billing_mode')}>
+            <option value="avulso">{BILLING.avulso}</option>
+            <option value="credito" disabled={!linkedId}>{BILLING.credito}{!linkedId ? ' — só para cliente cadastrado' : ''}</option>
+            <option value="cartao" disabled>{BILLING.cartao} — em construção</option>
+          </select></label>
+        {f.billing_mode === 'credito' && (
+          <p className={`rounded-xl px-3 py-2 text-xs ${credit && credit.free < 1 ? 'bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200' : 'bg-violet-50 text-violet-900 dark:bg-violet-950/40 dark:text-violet-200'}`}>
+            {!linkedId ? 'Escolha o cliente.' : !credit ? 'Conferindo créditos…' : <>Saldo: <b>{credit.balance}</b> crédito(s) · livres para agendar: <b>{credit.free}</b>. Quando a consulta for marcada como realizada (ou falta), 1 crédito é usado.</>}
+          </p>
+        )}
+        {f.billing_mode !== 'credito' && <div className="grid grid-cols-2 gap-2">
           <label className="block"><span className="label">Valor (R$)</span><input inputMode="decimal" className="input" value={f.price} onChange={set('price')} placeholder="200,00" /></label>
-        </div>
-        <div className="grid grid-cols-2 gap-2">
+          <label className="block"><span className="label">Pedir pagamento por</span>
+            <select className="input" value={f.payment_request} onChange={set('payment_request')}><option value="">—</option><option value="pix">Pix</option><option value="boleto">Boleto</option></select></label>
+        </div>}
+        {f.billing_mode === 'avulso' && f.payment_request === 'boleto' && <label className="block"><span className="label">Boleto (link ou linha digitável)</span><input className="input" value={f.payment_info} onChange={set('payment_info')} /></label>}
+        {f.billing_mode === 'avulso' && f.payment_request === 'pix' && <p className="text-xs text-stone-500">O paciente vê a sua chave Pix (cadastre em Financeiro → Como você recebe).</p>}
+        {f.billing_mode !== 'credito' && <div className="grid grid-cols-2 gap-2">
           <label className="block"><span className="label">Pagamento</span>
-            <select className="input" value={f.payment_status} onChange={set('payment_status')}>{Object.entries(PAY).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></label>
+            <select className="input" value={f.payment_status} onChange={set('payment_status')}>{(['pendente', 'pago', 'isento'] as const).map((k) => <option key={k} value={k}>{PAY[k].label}</option>)}</select></label>
           {f.payment_status === 'pago'
             ? <label className="block"><span className="label">Pago em</span><input type="date" className="input" value={f.paid_on} onChange={set('paid_on')} /></label>
             : <div />}
-        </div>
-        {f.payment_status === 'pago' && <label className="block"><span className="label">Forma de pagamento</span><input className="input" value={f.payment_method} onChange={set('payment_method')} placeholder="Pix, cartão, dinheiro…" /></label>}
+        </div>}
+        {f.billing_mode !== 'credito' && f.payment_status === 'pago' && <label className="block"><span className="label">Forma de pagamento</span><input className="input" value={f.payment_method} onChange={set('payment_method')} placeholder="Pix, cartão, dinheiro…" /></label>}
         <label className="block"><span className="label">Observações (só você vê)</span><textarea className="input min-h-16" value={f.notes} onChange={set('notes')} /></label>
         {error && <Alert>{error}</Alert>}
         <div className="flex items-center gap-2">
@@ -172,7 +220,9 @@ function AppointmentCard({ a, onEdit, onChanged }: { a: Appointment; onEdit: () 
           </div>
           <div className="mt-1 flex flex-wrap gap-1">
             <span className={`badge ${STATUS[a.status].cls}`}>{STATUS[a.status].label}</span>
-            {a.price_cents != null && a.status !== 'cancelada' && <span className={`badge ${PAY[a.payment_status].cls}`}>{PAY[a.payment_status].label} · {money(a.price_cents)}</span>}
+            {a.billing_mode === 'credito' && a.status !== 'cancelada' && <span className={`badge ${PAY.credito.cls}`}>Crédito</span>}
+            {a.billing_mode !== 'credito' && a.price_cents != null && a.status !== 'cancelada' && <span className={`badge ${PAY[a.payment_status].cls}`}>{PAY[a.payment_status].label} · {money(a.price_cents)}</span>}
+            {a.client_confirmed_at && <span className="badge bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"><Check className="size-3" /> paciente confirmou</span>}
           </div>
           {a.location && <div className="mt-1 truncate text-xs text-stone-500">{a.location}</div>}
         </div>
@@ -284,7 +334,8 @@ export function ProFinancePage() {
 
   const key = monthStart(ym.y, ym.m).slice(0, 7)
   const month = (rows ?? []).filter((a) => localParts(a.starts_at).date.startsWith(key))
-  const charged = (a: Appointment) => a.payment_status !== 'isento' && a.status !== 'cancelada' ? a.price_cents ?? 0 : 0
+  // Consultas no crédito não entram aqui: o valor entra quando o pacote é vendido.
+  const charged = (a: Appointment) => a.payment_status !== 'isento' && a.payment_status !== 'credito' && a.status !== 'cancelada' ? a.price_cents ?? 0 : 0
   const sum = (xs: Appointment[]) => xs.reduce((s, a) => s + charged(a), 0)
   const received = month.filter((a) => a.payment_status === 'pago')
   const owed = month.filter((a) => a.payment_status === 'pendente' && (a.status === 'realizada' || a.status === 'faltou'))
@@ -389,11 +440,114 @@ export function ProFinancePage() {
               </ul>
             </section>
           )}
-          <p className="text-xs text-stone-500">Os valores entram no mês da consulta. Consultas canceladas e "sem cobrança" não somam.</p>
+          <CreditsSection month={key} />
+          <BillingSettingsCard />
+          <p className="text-xs text-stone-500">Os valores entram no mês da consulta. Consultas canceladas, "sem cobrança" e no crédito não somam (o crédito entra quando o pacote é vendido).</p>
         </div>
       )}
       {editing && <AppointmentForm initial={editing} day={today} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load() }} />}
     </div>
+  )
+}
+
+// ------------------------------------------------------------------ como o profissional recebe
+function BillingSettingsCard() {
+  const [f, setF] = useState<{ pix_key: string; pix_holder: string; instructions: string; default_billing_mode: string } | null>(null)
+  const [msg, setMsg] = useState('')
+  useEffect(() => {
+    void supabase.from('pro_billing_settings').select('pix_key, pix_holder, instructions, default_billing_mode').maybeSingle().then(({ data }) =>
+      setF({ pix_key: data?.pix_key ?? '', pix_holder: data?.pix_holder ?? '', instructions: data?.instructions ?? '', default_billing_mode: data?.default_billing_mode ?? 'avulso' }))
+  }, [])
+  if (!f) return null
+  async function save() {
+    setMsg('')
+    const { data: u } = await supabase.auth.getUser()
+    const { error } = await supabase.from('pro_billing_settings').upsert({ owner_id: u.user!.id, pix_key: f!.pix_key.trim() || null, pix_holder: f!.pix_holder.trim() || null, instructions: f!.instructions.trim() || null, default_billing_mode: f!.default_billing_mode })
+    setMsg(error ? errorMessage(error) : 'Salvo.')
+  }
+  const set = (k: keyof NonNullable<typeof f>) => (e: { target: { value: string } }) => setF((x) => x && ({ ...x, [k]: e.target.value }))
+  return (
+    <section className="card space-y-3">
+      <h3 className="text-sm font-semibold">Como você recebe</h3>
+      <p className="text-xs text-stone-500">Aparece para o paciente nas consultas em aberto, junto com o valor devido.</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <label className="block"><span className="label">Chave Pix</span><input className="input" value={f.pix_key} onChange={set('pix_key')} placeholder="CPF, e-mail, telefone ou chave aleatória" /></label>
+        <label className="block"><span className="label">Nome de quem recebe</span><input className="input" value={f.pix_holder} onChange={set('pix_holder')} /></label>
+      </div>
+      <label className="block"><span className="label">Instruções (opcional)</span><textarea className="input min-h-14" value={f.instructions} onChange={set('instructions')} placeholder="Ex.: envie o comprovante pelo WhatsApp" /></label>
+      <label className="block"><span className="label">Cobrança padrão das novas consultas</span>
+        <select className="input" value={f.default_billing_mode} onChange={set('default_billing_mode')}><option value="avulso">{BILLING.avulso}</option><option value="credito">{BILLING.credito}</option></select></label>
+      <div className="flex items-center gap-2"><button className="btn-primary" onClick={() => void save()}>Salvar</button><span className="text-xs text-stone-500">{msg}</span></div>
+      <p className="text-[11px] text-stone-500">Cobrança automática no cartão: em construção (depende de contratar um meio de pagamento).</p>
+    </section>
+  )
+}
+
+// ------------------------------------------------------------------ créditos (pacotes)
+interface Credit { id: string; client_id: string; kind: 'compra' | 'uso' | 'ajuste'; quantity: number; amount_cents: number | null; paid: boolean; payment_method: string | null; created_at: string; note: string | null }
+function CreditsSection({ month }: { month: string }) {
+  const clients = useClients()
+  const [rows, setRows] = useState<Credit[] | null>(null)
+  const [form, setForm] = useState<{ client: string; qty: string; price: string; paid: boolean; method: string } | null>(null)
+  const [error, setError] = useState('')
+  const load = useCallback(async () => {
+    const { data } = await supabase.from('client_credits').select('*').order('created_at', { ascending: false }).limit(1000)
+    setRows((data ?? []) as Credit[])
+  }, [])
+  useEffect(() => { void load() }, [load])
+  const byClient = clients.map((c) => {
+    const xs = (rows ?? []).filter((r) => r.client_id === c.id)
+    return { ...c, balance: xs.reduce((s, r) => s + r.quantity, 0), unpaid: xs.filter((r) => r.kind === 'compra' && !r.paid).reduce((s, r) => s + (r.amount_cents ?? 0), 0), any: xs.length > 0 }
+  }).filter((c) => c.any)
+  const soldMonth = (rows ?? []).filter((r) => r.kind === 'compra' && localParts(r.created_at).date.startsWith(month)).reduce((s, r) => s + (r.amount_cents ?? 0), 0)
+  async function sell() {
+    if (!form) return
+    setError('')
+    const qty = Number(form.qty)
+    if (!form.client || !(qty > 0)) return setError('Escolha o cliente e a quantidade de consultas.')
+    const price = form.price.trim() ? Math.round(Number(form.price.replace(/\./g, '').replace(',', '.')) * 100) : null
+    const { error } = await supabase.from('client_credits').insert({ client_id: form.client, kind: 'compra', quantity: qty, amount_cents: price, paid: form.paid, payment_method: form.method.trim() || null, note: `Pacote de ${qty}` })
+    if (error) return setError(errorMessage(error))
+    setForm(null); void load()
+  }
+  async function markPaid(clientId: string) {
+    await supabase.from('client_credits').update({ paid: true }).eq('client_id', clientId).eq('kind', 'compra').eq('paid', false)
+    void load()
+  }
+  return (
+    <section className="card">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">Créditos dos clientes</h3>
+        {!form && <button className="btn-outline !px-3 !py-1.5 text-sm" onClick={() => setForm({ client: '', qty: '4', price: '', paid: true, method: 'Pix' })}><Plus className="size-4" /> Vender pacote</button>}
+      </div>
+      {soldMonth > 0 && <p className="mb-2 text-sm">Vendido em pacotes neste mês: <b>{money(soldMonth)}</b></p>}
+      {form && (
+        <div className="mb-3 space-y-2 rounded-2xl bg-stone-50 p-3 dark:bg-stone-800/50">
+          <select className="input" value={form.client} onChange={(e) => setForm({ ...form, client: e.target.value })}><option value="">Cliente…</option>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+          <div className="grid grid-cols-2 gap-2">
+            <label className="block"><span className="label">Consultas no pacote</span><input inputMode="numeric" className="input" value={form.qty} onChange={(e) => setForm({ ...form, qty: e.target.value })} /></label>
+            <label className="block"><span className="label">Valor total (R$)</span><input inputMode="decimal" className="input" value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} placeholder="600,00" /></label>
+          </div>
+          <div className="grid grid-cols-2 items-end gap-2">
+            <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.paid} onChange={(e) => setForm({ ...form, paid: e.target.checked })} /> Já foi pago</label>
+            <input className="input" value={form.method} onChange={(e) => setForm({ ...form, method: e.target.value })} placeholder="Forma de pagamento" />
+          </div>
+          {error && <Alert>{error}</Alert>}
+          <div className="flex gap-2"><button className="btn-ghost" onClick={() => setForm(null)}>Cancelar</button><button className="btn-primary ml-auto" onClick={() => void sell()}>Lançar créditos</button></div>
+        </div>
+      )}
+      {rows === null ? <Spinner /> : byClient.length === 0 ? <p className="text-sm text-stone-500">Nenhum pacote vendido ainda. Use para clientes que pagam as consultas antes.</p> : (
+        <ul className="divide-y divide-stone-100 text-sm dark:divide-stone-800">
+          {byClient.map((c) => (
+            <li key={c.id} className="flex flex-wrap items-center gap-2 py-2">
+              <span className="min-w-0 flex-1 truncate">{c.name}</span>
+              <span className={`badge ${c.balance > 0 ? PAY.credito.cls : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'}`}>{c.balance} crédito(s)</span>
+              {c.unpaid > 0 && <><span className="text-xs text-amber-600">pacote a receber {money(c.unpaid)}</span><button className="btn-outline !px-2 !py-1 text-xs" onClick={() => void markPaid(c.id)}>Recebi</button></>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   )
 }
 
