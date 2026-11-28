@@ -5,7 +5,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-internal-key',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
 const json = (body: unknown, status = 200) =>
@@ -26,6 +26,15 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   if (req.method !== 'POST') return json({ error: 'Método não permitido' }, 405)
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
+  // Verificação interna (chave do servidor): confere se a chave do Daily está salva e funcionando, sem expô-la.
+  const internal = req.headers.get('x-internal-key')
+  if (internal) {
+    const { data: ok } = await db.rpc('check_internal_key', { _key: internal })
+    if (ok !== true) return json({ error: 'Não autorizado' }, 401)
+    if (!Deno.env.get('DAILY_API_KEY')) return json({ configured: false })
+    const r = await daily('/rooms?limit=1', 'GET')
+    return json({ configured: true, valid: r.ok, status: r.status })
+  }
   const token = req.headers.get('Authorization')?.replace('Bearer ', '') ?? ''
   const { data: auth } = await db.auth.getUser(token)
   const user = auth?.user
