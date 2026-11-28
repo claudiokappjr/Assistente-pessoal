@@ -2,6 +2,7 @@ import { Check, ShieldCheck, ShieldOff, UserX, Users, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../../auth/AuthProvider'
 import { Alert, EmptyState, PageHeader, Spinner } from '../../components/ui'
+import { MyAppointmentsCard } from '../VideoCall'
 import { formatDate } from '../../lib/format'
 import { errorMessage, supabase } from '../../lib/supabase'
 import type { Consent, Link, Module, ProfessionalProfile } from '../../lib/types'
@@ -51,6 +52,7 @@ export function MyProfessionalsPage() {
   return (
     <div>
       <PageHeader title="Meus profissionais" subtitle="Você decide, módulo por módulo, o que cada profissional pode ver. Revogar corta o acesso na hora." />
+      <MyAppointmentsCard />
       {error && <div className="mb-4"><Alert>{error}</Alert></div>}
       {links === null && <Spinner className="size-6" />}
       {links?.length === 0 && (

@@ -1,7 +1,8 @@
 // Interpreta um sonho registrado e extrai os pontos principais para contagem.
 // Chamada pelo banco (gatilho com chave interna) logo após o registro, ou pelo
 // dono do sonho no botão "Interpretar de novo".
-// A leitura é uma HIPÓTESE para reflexão (não é diagnóstico) e fica marcada assim no app.
+// A leitura é uma HIPÓTESE para reflexão (não é diagnóstico). Fica em dream_ai_readings,
+// visível ao profissional autorizado; o paciente só vê quando o profissional libera.
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
 const MODEL = Deno.env.get('DREAM_MODEL') ?? 'claude-sonnet-5-5'
@@ -103,13 +104,18 @@ Deno.serve(async (req) => {
       themes: [...new Set([...(row.themes ?? []), ...clean(out.themes, 5)])],
       emotions: [...new Set([...(row.emotions ?? []), ...clean(out.emotions, 4)])],
       symbols: clean(out.symbols, 8),
-      ai_summary: String(out.summary ?? '').slice(0, 400) || null,
-      ai_interpretation: String(out.interpretation ?? '').slice(0, 4000) || null,
-      ai_questions: (Array.isArray(out.questions) ? out.questions : []).map(String).slice(0, 3),
       ai_status: 'pronto', ai_at: new Date().toISOString(),
     }
+    // A leitura vai para uma tabela à parte: só o profissional vê, até liberar ao paciente.
+    const { error: rErr } = await db.from('dream_ai_readings').upsert({
+      dream_id: row.id, owner_id: row.owner_id,
+      summary: String(out.summary ?? '').slice(0, 400) || null,
+      interpretation: String(out.interpretation ?? '').slice(0, 4000) || null,
+      questions: (Array.isArray(out.questions) ? out.questions : []).map(String).slice(0, 3),
+    })
+    if (rErr) throw new Error(rErr.message)
     await db.from('psy_entries').update(upd).eq('id', row.id)
-    return json(upd)
+    return json({ ok: true })
   } catch (e) {
     console.error('dream-interpret', e instanceof Error ? e.message : e)
     await db.from('psy_entries').update({ ai_status: 'falhou' }).eq('id', row.id)

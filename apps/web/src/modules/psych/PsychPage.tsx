@@ -21,7 +21,9 @@ const EMOTIONS = ['medo', 'angústia', 'tristeza', 'raiva', 'culpa', 'vergonha',
 interface Dream {
   id: string; owner_id: string; kind: 'sonho' | 'insight'; content: string; emotions: string[] | null; themes: string[]
   interpretation: string | null; notes: string | null; occurred_on: string
-  symbols: string[]; ai_status: 'pendente' | 'pronto' | 'falhou' | null; ai_summary: string | null; ai_interpretation: string | null; ai_questions: string[]
+  symbols: string[]; ai_status: 'pendente' | 'pronto' | 'falhou' | null
+}
+interface Reading { dream_id: string; summary: string | null; interpretation: string | null; questions: string[]
 }
 const br = (iso: string) => iso.split('-').reverse().join('/')
 const addMonths = (iso: string, m: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCMonth(d.getUTCMonth() + m); return d.toISOString().slice(0, 10) }
@@ -82,7 +84,7 @@ function DreamForm({ dream, owner, onClose, onSaved }: { dream: Dream | null; ow
           <label className="block"><span className="label">Data</span><input type="date" className="input" value={f.occurred_on} onChange={(e) => setF((x) => ({ ...x, occurred_on: e.target.value }))} /></label>
           <label className="block"><span className="label">Relato do sonho</span>
             <textarea className="input min-h-32" value={f.content} onChange={(e) => setF((x) => ({ ...x, content: e.target.value }))} placeholder="Conte o sonho do jeito que lembrar, com detalhes, pessoas e lugares." /></label>
-          <p className="rounded-xl bg-violet-50 px-3 py-2 text-xs text-violet-900 dark:bg-violet-950/40 dark:text-violet-200"><Sparkles className="mr-1 inline size-3.5" />Ao salvar, a IA lê o relato, sugere uma interpretação e marca os motivos, emoções e elementos principais. Você pode marcar os seus também.</p>
+          <p className="rounded-xl bg-violet-50 px-3 py-2 text-xs text-violet-900 dark:bg-violet-950/40 dark:text-violet-200"><Sparkles className="mr-1 inline size-3.5" />Ao salvar, a IA marca os motivos, emoções e elementos principais e prepara uma interpretação para o seu profissional. Você pode marcar os seus também.</p>
           <div><span className="label">Motivos principais</span><Chips all={DREAM_THEMES} value={themes} onChange={setThemes} placeholder="Outro motivo…" /></div>
           <div><span className="label">Emoções no sonho / ao acordar</span><Chips all={EMOTIONS} value={emotions} onChange={setEmotions} placeholder="Outra emoção…" /></div>
           <label className="block"><span className="label">Associações (o que lembrou, o que aconteceu no dia)</span>
@@ -129,10 +131,28 @@ function DreamsTab({ owner, readOnly }: { owner: string; readOnly: boolean }) {
   const [theme, setTheme] = useState<string | null>(null)
   const [editing, setEditing] = useState<Dream | 'novo' | null>(null)
   const [openId, setOpenId] = useState<string | null>(null)
+  const [readings, setReadings] = useState<Map<string, Reading>>(new Map())
+  const { session } = useAuth()
+  const [released, setReleased] = useState<boolean | null>(null)
+  useEffect(() => {
+    if (!readOnly) return
+    void supabase.from('dream_ai_releases').select('client_id').eq('client_id', owner).eq('professional_id', session!.user.id).maybeSingle()
+      .then(({ data }) => setReleased(Boolean(data)))
+  }, [readOnly, owner, session])
+  async function toggleRelease() {
+    const q = released
+      ? supabase.from('dream_ai_releases').delete().eq('client_id', owner).eq('professional_id', session!.user.id)
+      : supabase.from('dream_ai_releases').insert({ client_id: owner })
+    const { error } = await q
+    if (!error) setReleased(!released)
+  }
   const load = useCallback(async () => {
-    const { data } = await supabase.from('psy_entries').select('id, owner_id, kind, content, emotions, themes, interpretation, notes, occurred_on, symbols, ai_status, ai_summary, ai_interpretation, ai_questions')
+    const { data } = await supabase.from('psy_entries').select('id, owner_id, kind, content, emotions, themes, interpretation, notes, occurred_on, symbols, ai_status')
       .eq('owner_id', owner).eq('kind', 'sonho').order('occurred_on', { ascending: false }).limit(1000)
     setRows((data ?? []) as Dream[])
+    // Só volta algo para o profissional autorizado, ou para o paciente se o profissional liberou.
+    const { data: rd } = await supabase.from('dream_ai_readings').select('dream_id, summary, interpretation, questions').eq('owner_id', owner)
+    setReadings(new Map(((rd ?? []) as Reading[]).map((r) => [r.dream_id, r])))
   }, [owner])
   useEffect(() => { void load() }, [load])
   // Enquanto a IA interpreta, atualiza sozinho a cada 4 s (por até 2 min).
@@ -171,6 +191,13 @@ function DreamsTab({ owner, readOnly }: { owner: string; readOnly: boolean }) {
   if (!rows) return <Spinner className="size-6" />
   return (
     <div className="space-y-4">
+      {readOnly && released !== null && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-violet-200 bg-violet-50/60 p-3 text-sm dark:border-violet-900 dark:bg-violet-950/30">
+          <Sparkles className="size-4 shrink-0 text-violet-600" />
+          <span className="flex-1">{released ? <>As interpretações da IA estão <b>liberadas</b> para o paciente.</> : <>As interpretações da IA estão visíveis <b>só para você</b>.</>}</span>
+          <button className={released ? 'btn-outline !px-3 !py-1.5' : 'btn-primary !px-3 !py-1.5'} onClick={() => void toggleRelease()}>{released ? 'Ocultar do paciente' : 'Liberar ao paciente'}</button>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <div className="flex rounded-xl bg-stone-200/60 p-1 text-sm dark:bg-stone-800">
           {([[3, '3 meses'], [12, '12 meses'], [0, 'Tudo']] as const).map(([p, l]) => (
@@ -199,15 +226,16 @@ function DreamsTab({ owner, readOnly }: { owner: string; readOnly: boolean }) {
               <li key={d.id} className="card !p-4">
                 <button className="w-full text-left" onClick={() => setOpenId((o) => (o === d.id ? null : d.id))}>
                   <div className="text-xs text-stone-500">{br(d.occurred_on)}</div>
-                  {d.ai_summary && <p className="mt-1 text-sm font-medium text-violet-800 dark:text-violet-300">{d.ai_summary}</p>}
+                  {readings.get(d.id)?.summary && <p className="mt-1 text-sm font-medium text-violet-800 dark:text-violet-300">{readings.get(d.id)!.summary}</p>}
                   <p className={`mt-1 whitespace-pre-line text-[15px] ${openId === d.id ? '' : 'line-clamp-2'}`}>{d.content}</p>
                 </button>
-                {d.ai_interpretation && d.ai_status !== 'pendente' && (
+                {readings.get(d.id)?.interpretation && d.ai_status !== 'pendente' && (
                   <div className="mt-2 rounded-xl border-l-4 border-violet-400 bg-violet-50/70 px-3 py-2 text-sm dark:bg-violet-950/30">
-                    <div className="mb-0.5 flex items-center gap-1 text-xs font-semibold text-violet-800 dark:text-violet-300"><Sparkles className="size-3.5" /> Interpretação</div>
-                    <p className="whitespace-pre-line">{d.ai_interpretation}</p>
+                    <div className="mb-0.5 flex items-center gap-1 text-xs font-semibold text-violet-800 dark:text-violet-300"><Sparkles className="size-3.5" /> Interpretação{readOnly && <span className="font-normal text-stone-500"> · {released ? 'liberada ao paciente' : 'só você vê'}</span>}</div>
+                    <p className="whitespace-pre-line">{readings.get(d.id)!.interpretation}</p>
                   </div>
                 )}
+                {!readOnly && d.ai_status === 'pronto' && !readings.get(d.id) && <div className="mt-2 text-xs text-stone-500">Interpretação guardada para o seu profissional.</div>}
                 {d.ai_status === 'pendente' && <div className="mt-2 flex items-center gap-2 text-xs text-violet-700 dark:text-violet-300"><Spinner className="size-3.5" /> A IA está interpretando o sonho…</div>}
                 {d.ai_status === 'falhou' && <div className="mt-2 text-xs text-amber-700 dark:text-amber-300">Não deu para interpretar agora.{!readOnly && <button className="ml-2 underline" onClick={() => void reinterpret(d.id)}>Tentar de novo</button>}</div>}
                 <div className="mt-2 flex flex-wrap gap-1">
@@ -218,11 +246,11 @@ function DreamsTab({ owner, readOnly }: { owner: string; readOnly: boolean }) {
                 {openId === d.id && (
                   <div className="mt-3 space-y-2 text-sm motion-safe:animate-[fadein_.3s_ease-out]">
                     {d.notes && <p><span className="text-stone-500">Associações:</span> {d.notes}</p>}
-                    {d.ai_interpretation && (
+                    {readings.get(d.id)?.interpretation && (
                       <div className="rounded-2xl border border-violet-200 bg-violet-50/60 p-3 dark:border-violet-900 dark:bg-violet-950/30">
-                        {d.ai_questions.length > 0 && (
+                        {readings.get(d.id)!.questions.length > 0 && (
                           <div><div className="text-xs font-semibold text-stone-600 dark:text-stone-400">Para refletir</div>
-                            <ul className="mt-1 list-disc space-y-1 pl-5">{d.ai_questions.map((q) => <li key={q}>{q}</li>)}</ul></div>
+                            <ul className="mt-1 list-disc space-y-1 pl-5">{readings.get(d.id)!.questions.map((q) => <li key={q}>{q}</li>)}</ul></div>
                         )}
                         <p className="mt-3 text-[11px] text-stone-500">São possibilidades para pensar, não um diagnóstico. Quem dá sentido ao sonho é você (e a conversa com seu profissional).</p>
                       </div>
@@ -231,7 +259,7 @@ function DreamsTab({ owner, readOnly }: { owner: string; readOnly: boolean }) {
                     {!readOnly && (
                       <div className="flex flex-wrap gap-2">
                         <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => setEditing(d)}><Pencil className="size-3.5" /> Editar / interpretar</button>
-                        {d.ai_status !== 'pendente' && <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => void reinterpret(d.id)}><Sparkles className="size-3.5" /> Interpretar de novo</button>}
+                        {d.ai_status !== 'pendente' && readings.get(d.id) && <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => void reinterpret(d.id)}><Sparkles className="size-3.5" /> Interpretar de novo</button>}
                       </div>
                     )}
                   </div>

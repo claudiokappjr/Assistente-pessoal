@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
 import { MODULE_ICONS } from '../../components/AppLayout'
 import { PageHeader } from '../../components/ui'
+import { MyAppointmentsCard } from '../VideoCall'
 import { greeting } from '../../lib/format'
 import { supabase } from '../../lib/supabase'
 
@@ -30,6 +31,7 @@ export function DashboardPage() {
   return (
     <div>
       <PageHeader title={`${greeting()}, ${profile?.display_name ?? ''}`} subtitle="Tudo o que você registra, organizado por área." />
+      <MyAppointmentsCard />
 
       <Link to="/app/assistente" className="card mb-3 flex items-center gap-3 !border-brand-700 !bg-brand-700 text-white dark:!bg-brand-800">
         <Sparkles className="size-5" />

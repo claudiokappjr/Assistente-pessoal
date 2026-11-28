@@ -718,4 +718,44 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
 select test.fails($$select public.edit_assistant_message('00000000-0000-0000-0000-0000000000e1', 'hack')$$, 'Ninguém edita mensagem alheia');
 rollback;
 
+-- Leitura da IA dos sonhos: só o profissional autorizado vê, até ele liberar ao paciente.
+begin;
+update public.subscriptions set pro_modules = '{exercicios,saude,psicanalise}' where user_id = '00000000-0000-0000-0000-00000000000d';
+insert into public.consent_grants (client_id, professional_id, module_key, purpose)
+values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000d', 'psicanalise', 'Sonhos');
+insert into public.psy_entries (id, owner_id, kind, content) values ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-00000000000a', 'sonho', 'Sonhei com uma porta');
+insert into public.dream_ai_readings (dream_id, owner_id, interpretation) values ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-00000000000a', 'Pode falar de novas possibilidades');
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select test.ok((select count(*) from public.dream_ai_readings) = 0, 'Paciente não vê a leitura da IA sem liberação');
+select test.fails($$insert into public.dream_ai_releases (client_id, professional_id) values ('00000000-0000-0000-0000-00000000000a', '00000000-0000-0000-0000-00000000000d')$$, 'Paciente não libera a leitura para si');
+select test.fails($$insert into public.dream_ai_readings (dream_id, owner_id, interpretation) values ('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-00000000000a', 'x')$$, 'Paciente não grava leitura');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select test.ok((select count(*) from public.dream_ai_readings) = 0, 'Profissional sem autorização não vê a leitura');
+select test.fails($$insert into public.dream_ai_releases (client_id) values ('00000000-0000-0000-0000-00000000000a')$$, 'Profissional sem autorização não libera');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+select test.ok((select count(*) from public.dream_ai_readings) = 1, 'Profissional autorizado vê a leitura');
+insert into public.dream_ai_releases (client_id) values ('00000000-0000-0000-0000-00000000000a');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select test.ok((select count(*) from public.dream_ai_readings) = 1, 'Paciente vê depois que o profissional libera');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select test.ok((select count(*) from public.dream_ai_readings) = 0, 'Admin não vê leitura de sonho');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+delete from public.dream_ai_releases where client_id = '00000000-0000-0000-0000-00000000000a';
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select test.ok((select count(*) from public.dream_ai_readings) = 0, 'Profissional recolhe a liberação');
+rollback;
+
+-- Paciente vê as próprias consultas, sem valores.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+insert into public.pro_appointments (client_id, client_name, starts_at, price_cents, notes, mode) values ('00000000-0000-0000-0000-0000000000c1', 'Ciro', now() + interval '2 days', 30000, 'privado', 'online');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select test.ok((select count(*) from public.my_appointments()) = 1, 'Paciente vê a consulta marcada');
+select test.ok((select count(*) from public.pro_appointments) = 0, 'Paciente não lê valores/observações da consulta');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select test.ok((select count(*) from public.my_appointments()) = 0, 'Outra pessoa não vê a consulta');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

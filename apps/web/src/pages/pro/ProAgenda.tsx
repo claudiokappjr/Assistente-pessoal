@@ -125,7 +125,9 @@ function AppointmentForm({ initial, day, onClose, onSaved }: { initial: Appointm
           <label className="block"><span className="label">Formato</span>
             <select className="input" value={f.mode} onChange={set('mode')}><option value="presencial">Presencial</option><option value="online">Online</option></select></label>
         </div>
-        <label className="block"><span className="label">{f.mode === 'online' ? 'Link da chamada' : 'Local'}</span><input className="input" value={f.location} onChange={set('location')} /></label>
+        {f.mode === 'online'
+          ? <p className="rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:bg-sky-950/40 dark:text-sky-200"><Video className="mr-1 inline size-3.5" />A chamada de vídeo é feita aqui no app. Se a pessoa tiver cadastro, o botão "Entrar" aparece para ela também.</p>
+          : <label className="block"><span className="label">Local</span><input className="input" value={f.location} onChange={set('location')} /></label>}
         <div className="grid grid-cols-2 gap-2">
           <label className="block"><span className="label">Situação</span>
             <select className="input" value={f.status} onChange={set('status')}>{Object.entries(STATUS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></label>
@@ -178,6 +180,7 @@ function AppointmentCard({ a, onEdit, onChanged }: { a: Appointment; onEdit: () 
       </div>
       {a.status !== 'cancelada' && (
         <div className="mt-2 flex flex-wrap gap-1.5 pl-[68px]">
+          {a.mode === 'online' && a.status === 'agendada' && <Link to={`/pro/consulta/${a.id}`} className="btn-primary !px-2.5 !py-1 text-xs"><Video className="size-3.5" /> Entrar na chamada</Link>}
           {a.status === 'agendada' && isPast && <button className="btn-outline !px-2.5 !py-1 text-xs" onClick={() => void act({ status: 'realizada' })}><Check className="size-3.5" /> Realizada</button>}
           {a.status === 'agendada' && isPast && <button className="btn-ghost !px-2.5 !py-1 text-xs" onClick={() => void act({ status: 'faltou' })}><UserX className="size-3.5" /> Faltou</button>}
           {a.payment_status === 'pendente' && a.price_cents != null && <button className="btn-outline !px-2.5 !py-1 text-xs" onClick={() => void act({ payment_status: 'pago' })}><CircleDollarSign className="size-3.5" /> Marcar pago</button>}

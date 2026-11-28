@@ -13,6 +13,7 @@ import { NutritionPage } from './modules/nutrition/NutritionPage'
 import { HealthPage } from './modules/health/HealthPage'
 import { ExercisePage } from './modules/wellness/ExercisePage'
 import { ProAgendaPage, ProFinancePage } from './pages/pro/ProAgenda'
+import { VideoCallPage } from './pages/VideoCall'
 import { CyclePage } from './modules/cycle/CyclePage'
 import { PsychPage } from './modules/psych/PsychPage'
 import { MyProfessionalsPage } from './pages/app/Professionals'
@@ -55,6 +56,7 @@ export default function App() {
             <Route path="exercicios" element={<ExercisePage />} />
             <Route path="psicanalise" element={<PsychPage />} />
             <Route path="ciclo" element={<CyclePage />} />
+            <Route path="consulta/:id" element={<VideoCallPage />} />
             <Route path="profissionais" element={<MyProfessionalsPage />} />
             <Route path="configuracoes" element={<SettingsPage />} />
             <Route path="sou-profissional" element={<BecomeProfessionalPage />} />
@@ -66,6 +68,7 @@ export default function App() {
             <Route path="clientes/:clientId" element={<ProClientDetailPage />} />
             <Route path="agenda" element={<ProAgendaPage />} />
             <Route path="financeiro" element={<ProFinancePage />} />
+            <Route path="consulta/:id" element={<VideoCallPage />} />
             <Route path="perfil" element={<ProProfilePage />} />
           </Route>
 
