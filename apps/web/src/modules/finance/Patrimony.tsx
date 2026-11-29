@@ -1,4 +1,4 @@
-import { Building2, FileText, FolderKanban, Landmark, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Building2, ChevronDown, FileText, FolderKanban, Landmark, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Alert, EmptyState, Spinner } from '../../components/ui'
 import { errorMessage, supabase } from '../../lib/supabase'
@@ -14,10 +14,10 @@ const Money = ({ cents, className = '' }: { cents: number; className?: string })
 const tone = (c: number) => (c > 0 ? 'text-emerald-600' : c < 0 ? 'text-red-600' : 'text-stone-500')
 
 // ------------------------------------------------------------------ formulário de bem
-function AssetForm({ initial, onClose }: { initial: Asset | null; onClose: () => void }) {
+function AssetForm({ initial, defaultKind, onClose }: { initial: Asset | null; defaultKind?: string; onClose: () => void }) {
   const { projects, reload } = useFin()
   const [f, setF] = useState({
-    name: initial?.name ?? '', kind: initial?.kind ?? 'imovel_urbano', subtype: initial?.subtype ?? '', ticker: initial?.ticker ?? '', project_id: initial?.project_id ?? '',
+    name: initial?.name ?? '', kind: initial?.kind ?? defaultKind ?? 'imovel_urbano', subtype: initial?.subtype ?? '', ticker: initial?.ticker ?? '', project_id: initial?.project_id ?? '',
     acquired_on: initial?.acquired_on ?? '', current_value: centsToInput(initial?.current_value_cents), valued_on: initial?.valued_on ?? '',
     status: initial?.status ?? 'ativo', identifier: initial?.details?.identificador ?? '', notes: initial?.notes ?? '',
     first_cost: '', first_qty: '',
@@ -350,6 +350,15 @@ export function AssetsTab() {
   const { assets, entries, accounts, balances, debts, payments, readOnly } = useFin()
   const shown = useShown(80)
   const [form, setForm] = useState<Asset | 'novo' | null>(null)
+  const [newKind, setNewKind] = useState<string | undefined>(undefined)
+  // Seções recolhidas por padrão (só o resumo); a escolha fica guardada neste aparelho.
+  const [open, setOpen] = useState<Set<string>>(() => { try { return new Set(JSON.parse(localStorage.getItem('patrimonio-abertas') ?? '[]')) } catch { return new Set() } })
+  const toggleSec = (k: string | 'todas' | 'nenhuma', all?: string[]) => setOpen((o) => {
+    const n = k === 'todas' ? new Set(all) : k === 'nenhuma' ? new Set<string>() : new Set(o)
+    if (k !== 'todas' && k !== 'nenhuma') { if (n.has(k)) n.delete(k); else n.add(k) }
+    try { localStorage.setItem('patrimonio-abertas', JSON.stringify([...n])) } catch { /* */ }
+    return n
+  })
   const [detail, setDetail] = useState<Asset | null>(null)
   const [quick, setQuick] = useState<{ asset: Asset; kind: 'compra' | 'venda' } | null>(null)
   const [irpf, setIrpf] = useState(false)
@@ -405,9 +414,12 @@ export function AssetsTab() {
       {!readOnly && <MoveAccountsBanner />}
       {!readOnly && (
         <div className="flex flex-wrap gap-2">
-          <button className="btn-primary" onClick={() => setForm('novo')}><Plus className="size-4" /> Novo bem</button>
+          <button className="btn-primary" onClick={() => { setNewKind(undefined); setForm('novo') }}><Plus className="size-4" /> Novo bem</button>
           <button className="btn-outline" onClick={() => setIrpf(true)}><FileText className="size-4" /> Importar da declaração do IR (PDF)</button>
-          <label className="ml-auto flex items-center gap-1.5 text-sm text-stone-500"><input type="checkbox" checked={showSold} onChange={(e) => setShowSold(e.target.checked)} /> Mostrar vendidos</label>
+          <span className="ml-auto flex items-center gap-3 text-sm text-stone-500">
+            <button className="underline" onClick={() => toggleSec(open.size ? 'nenhuma' : 'todas', sections.map((x) => x.key))}>{open.size ? 'Recolher tudo' : 'Expandir tudo'}</button>
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={showSold} onChange={(e) => setShowSold(e.target.checked)} /> Mostrar vendidos</label>
+          </span>
         </div>
       )}
       {!sections.length ? <EmptyState icon={Building2} title="Nenhum bem cadastrado">Cadastre imóveis, investimentos, empresas, veículos e bens rurais, ou traga tudo de uma vez da sua declaração do IR.</EmptyState> : (
@@ -418,12 +430,13 @@ export function AssetsTab() {
             </thead>
             {sections.map((sec) => (
               <tbody key={sec.key} className="divide-y divide-stone-100 dark:divide-stone-800">
-                <tr className="bg-stone-50/70 dark:bg-stone-800/30">
-                  <td className="px-3 py-1.5 font-medium"><span className="flex items-center gap-2"><span className={`size-2.5 rounded-full ${sec.color}`} />{sec.label}</span></td>
-                  {hasYears && <>{cell(sum(sec.rows, 'prev'), 'text-xs font-medium text-stone-500')}{cell(sum(sec.rows, 'year'), 'text-xs font-medium')}</>}
-                  {cell(sum(sec.rows, 'now'), `text-xs font-semibold ${sec.key === 'dividas' ? 'text-red-600' : ''}`)}{!readOnly && <td />}
+                <tr className="cursor-pointer bg-stone-50/70 hover:bg-stone-100 dark:bg-stone-800/30 dark:hover:bg-stone-800/60" onClick={() => toggleSec(sec.key)}>
+                  <td className="px-3 py-2.5 font-medium"><span className="flex items-center gap-2"><ChevronDown className={`size-4 text-stone-400 transition-transform ${open.has(sec.key) ? '' : '-rotate-90'}`} /><span className={`size-2.5 rounded-full ${sec.color}`} />{sec.label}<span className="text-xs font-normal text-stone-500">({sec.rows.length})</span></span></td>
+                  {hasYears && <>{cell(sum(sec.rows, 'prev'), 'font-medium text-stone-500')}{cell(sum(sec.rows, 'year'), 'font-medium')}</>}
+                  {cell(sum(sec.rows, 'now'), `font-semibold ${sec.key === 'dividas' ? 'text-red-600' : ''}`)}
+                  {!readOnly && <td className="px-2 py-2 text-right">{ASSET_GROUPS.some((g) => g.key === sec.key) && <button className="rounded-lg border border-stone-200 px-2 py-1 text-xs hover:bg-white dark:border-stone-700 dark:hover:bg-stone-900" onClick={(e) => { e.stopPropagation(); setNewKind(ASSET_GROUPS.find((g) => g.key === sec.key)!.kinds[0][0]); setForm('novo') }}>+ Novo bem</button>}</td>}
                 </tr>
-                {sec.rows.map((r) => (
+                {open.has(sec.key) && sec.rows.map((r) => (
                   <tr key={r.id} className={r.sold ? 'opacity-60' : ''}>
                     <td className="px-3 py-2">{r.asset ? <button className="text-left hover:underline" onClick={() => setDetail(r.asset!)}>{r.name}</button> : r.name}{r.sold && <span className="badge ml-1 bg-stone-200 dark:bg-stone-700">vendido</span>}<div className="text-xs text-stone-500">{r.sub}{r.result ? <span className={tone(r.result)}> · {r.result > 0 ? '+' : ''}{money(r.result)}</span> : null}</div></td>
                     {hasYears && <>{cell(r.prev, 'text-stone-500')}{cell(r.year)}</>}
@@ -440,7 +453,7 @@ export function AssetsTab() {
         </div>
       )}
       <p className="text-xs text-stone-500">{hasYears ? `As colunas de 31/12 vêm da declaração do IR. ` : ''}"Hoje" é em tempo real: contas pelo saldo inicial + extrato; bens pelo custo (ou valor de mercado informado) com aportes e vendas; dívidas pelo saldo devedor.</p>
-      {form && <AssetForm initial={form === 'novo' ? null : form} onClose={() => setForm(null)} />}
+      {form && <AssetForm initial={form === 'novo' ? null : form} defaultKind={newKind} onClose={() => setForm(null)} />}
       {fresh && <AssetDetail asset={fresh} onClose={() => setDetail(null)} onEdit={() => { setForm(fresh); setDetail(null) }} />}
       {quick && <QuickEntry asset={quick.asset} kind={quick.kind} onClose={() => setQuick(null)} />}
       {irpf && <IrpfImport onClose={() => setIrpf(false)} />}
