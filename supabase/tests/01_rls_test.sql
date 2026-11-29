@@ -929,4 +929,23 @@ select test.ok((select count(*) from public.fin_payers) = 0, 'Ninguém vê os pa
 select test.fails($$insert into public.finance_transactions (kind, amount_cents, description, payer_id) values ('receita', 1, 'x', '00000000-0000-0000-0000-0000000000fa')$$, 'Não liga a pagador de outra pessoa');
 rollback;
 
+-- Mover arquivo de extrato para a conta certa (linhas e lançamentos conciliados juntos).
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select public.fin_seed_categories();
+insert into public.fin_accounts (id, name) values ('00000000-0000-0000-0000-0000000000e1', 'Errada'), ('00000000-0000-0000-0000-0000000000e2', 'Certa');
+insert into public.fin_imports (id, account_id, source) values ('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000e1', 'ofx');
+insert into public.fin_statement_lines (id, account_id, import_id, posted_on, amount_cents, description, fitid) values
+  ('00000000-0000-0000-0000-0000000000e4', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000e3', '2026-01-20', 5000, 'BB RENDE FACIL', 'm1'),
+  ('00000000-0000-0000-0000-0000000000e5', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-0000000000e3', '2026-01-21', -2000, 'PIX ENVIADO', 'm2');
+select public.fin_reconcile('00000000-0000-0000-0000-0000000000e5', (select id from public.fin_categories where kind = 'despesa' limit 1));
+select test.ok(public.fin_move_import('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000e2') = 2, 'Move todas as linhas do arquivo');
+select test.ok((select count(*) from public.fin_statement_lines where account_id = '00000000-0000-0000-0000-0000000000e2') = 2, 'Linhas agora estão na conta certa');
+select test.ok((select account_id from public.finance_transactions where id = (select transaction_id from public.fin_statement_lines where id = '00000000-0000-0000-0000-0000000000e5')) = '00000000-0000-0000-0000-0000000000e2', 'Lançamento já conciliado também muda de conta');
+select test.ok((select account_id from public.fin_imports where id = '00000000-0000-0000-0000-0000000000e3') = '00000000-0000-0000-0000-0000000000e2', 'Arquivo fica registrado na conta certa');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select test.fails($$select public.fin_move_import('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000e1')$$, 'Ninguém move o extrato de outra pessoa');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

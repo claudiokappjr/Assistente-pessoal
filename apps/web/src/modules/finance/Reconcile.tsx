@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, CheckCheck, EyeOff, FileUp, Landmark, Link2, RotateCcw, Sparkles, Undo2 } from 'lucide-react'
+import { AlertTriangle, ArrowRightLeft, Check, CheckCheck, EyeOff, FileText, FileUp, Landmark, Link2, RotateCcw, Sparkles, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, EmptyState, Spinner } from '../../components/ui'
 import { errorMessage, supabase } from '../../lib/supabase'
@@ -261,12 +261,72 @@ function LineRow({ l, rule, receivables, onDone, onDraft }: { l: StatementLine; 
   )
 }
 
+// ------------------------------------------------------------------ arquivos importados (mover para outra conta)
+interface ImportRow { id: string; account_id: string; source: string; file_name: string | null; period_start: string | null; period_end: string | null; lines_total: number; lines_new: number; created_at: string }
+
+function ImportsList({ account, onMoved }: { account: string; onMoved: (msg: string, to: string) => void }) {
+  const { accounts, readOnly } = useFin()
+  const [rows, setRows] = useState<(ImportRow & { pend: number; conc: number })[] | null>(null)
+  const [target, setTarget] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const load = useCallback(async () => {
+    const { data } = await supabase.from('fin_imports').select('*').eq('account_id', account).order('created_at', { ascending: false }).limit(100)
+    const imps = (data ?? []) as ImportRow[]
+    const ids = imps.map((i) => i.id)
+    const { data: ls } = ids.length ? await supabase.from('fin_statement_lines').select('import_id, status').in('import_id', ids).limit(20000) : { data: [] }
+    setRows(imps.map((i) => ({ ...i, pend: (ls ?? []).filter((l) => l.import_id === i.id && l.status === 'pendente').length, conc: (ls ?? []).filter((l) => l.import_id === i.id && l.status === 'conciliado').length })))
+  }, [account])
+  useEffect(() => { setRows(null); void load() }, [load])
+  const others = accounts.filter((a) => !a.archived && a.id !== account)
+  async function move(i: ImportRow) {
+    const to = target[i.id]
+    const dest = accounts.find((a) => a.id === to)
+    if (!dest || !confirm(`Mover todos os lançamentos de "${i.file_name ?? 'arquivo'}" para a conta ${dest.name}? Os já conciliados vão junto.`)) return
+    setBusy(i.id); setError('')
+    const { data, error } = await supabase.rpc('fin_move_import', { _import: i.id, _account: to })
+    setBusy('')
+    if (error) return setError(errorMessage(error))
+    onMoved(`${data ?? 0} lançamento(s) movido(s) para ${dest.name}.`, to)
+  }
+  if (rows === null) return <Spinner className="size-6" />
+  if (!rows.length) return <p className="text-sm text-stone-500">Nenhum arquivo importado nesta conta.</p>
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-stone-500">Importou na conta errada? Escolha a conta certa no arquivo e toque em <b>Mover</b>: todos os lançamentos dele (inclusive os já conciliados) vão para lá.</p>
+      {error && <Alert>{error}</Alert>}
+      <ul className="space-y-2">
+        {rows.map((i) => (
+          <li key={i.id} className="rounded-2xl border border-stone-200 bg-white p-3 text-sm dark:border-stone-800 dark:bg-stone-900">
+            <div className="flex items-start gap-2">
+              <FileText className="mt-0.5 size-5 shrink-0 text-stone-500" />
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-medium">{i.file_name ?? 'Arquivo'} <span className="text-xs font-normal uppercase text-stone-500">{i.source}</span></div>
+                <div className="text-xs text-stone-500">{i.period_start ? `${br(i.period_start)} a ${br(i.period_end ?? i.period_start)}` : ''} · importado em {br(i.created_at.slice(0, 10))} · {i.pend + i.conc} linha(s): {i.conc} conciliada(s), {i.pend} a conciliar</div>
+              </div>
+            </div>
+            {!readOnly && others.length > 0 && (
+              <div className="mt-2 flex flex-wrap items-center gap-2">
+                <select className="input !w-auto flex-1 !py-1.5" value={target[i.id] ?? ''} onChange={(e) => setTarget({ ...target, [i.id]: e.target.value })}>
+                  <option value="">Mover para a conta…</option>
+                  {others.map((a) => <option key={a.id} value={a.id}>{a.name}{a.bank ? ` · ${a.bank}` : ''}</option>)}
+                </select>
+                <button className="btn-primary !px-3 !py-1.5" disabled={!target[i.id] || busy === i.id} onClick={() => void move(i)}>{busy === i.id ? <Spinner /> : <ArrowRightLeft className="size-4" />} Mover</button>
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 // ------------------------------------------------------------------ tela
 export function ReconcileTab() {
-  const { accounts, readOnly, owner, balances } = useFin()
+  const { accounts, readOnly, owner, balances, reload } = useFin()
   const active = accounts.filter((a) => !a.archived)
   const [account, setAccount] = useState<string>('')
-  const [view, setView] = useState<'pendente' | 'conciliado' | 'ignorado'>('pendente')
+  const [view, setView] = useState<'pendente' | 'conciliado' | 'ignorado' | 'arquivos'>('pendente')
   const [lines, setLines] = useState<StatementLine[] | null>(null)
   const [rules, setRules] = useState<Rule[]>([])
   const [importing, setImporting] = useState(false)
@@ -279,6 +339,7 @@ export function ReconcileTab() {
 
   const load = useCallback(async () => {
     if (!account) return setLines([])
+    if (view === 'arquivos') return setLines([])
     const [l, r] = await Promise.all([
       supabase.from('fin_statement_lines').select('*').eq('account_id', account).eq('status', view).order('posted_on', { ascending: view === 'pendente' }).limit(500),
       supabase.from('fin_rules').select('*').eq('owner_id', owner),
@@ -355,7 +416,7 @@ export function ReconcileTab() {
       </div>
       {msg && <Alert kind="success">{msg}</Alert>}
       <div className="flex gap-1 rounded-xl bg-stone-100 p-1 text-sm dark:bg-stone-800">
-        {(['pendente', 'conciliado', 'ignorado'] as const).map((v) => <button key={v} onClick={() => setView(v)} className={`flex-1 rounded-lg py-1.5 font-medium ${view === v ? 'bg-white shadow-sm dark:bg-stone-900' : 'text-stone-500'}`}>{v === 'pendente' ? 'A conciliar' : v === 'conciliado' ? 'Conciliados' : 'Ignorados'}</button>)}
+        {(['pendente', 'conciliado', 'ignorado', 'arquivos'] as const).map((v) => <button key={v} onClick={() => setView(v)} className={`flex-1 rounded-lg py-1.5 font-medium ${view === v ? 'bg-white shadow-sm dark:bg-stone-900' : 'text-stone-500'}`}>{v === 'pendente' ? 'A conciliar' : v === 'conciliado' ? 'Conciliados' : v === 'ignorado' ? 'Ignorados' : 'Arquivos'}</button>)}
       </div>
       {view === 'pendente' && suggested.length > 1 && !readOnly && (
         <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-violet-50 p-3 text-sm dark:bg-violet-950/30">
@@ -369,7 +430,7 @@ export function ReconcileTab() {
           <button className="btn-primary !px-3 !py-1.5" disabled={filling} onClick={() => void reconcileFilled()}>{filling ? <Spinner /> : <CheckCheck className="size-4" />} Conciliar todas preenchidas</button>
         </div>
       )}
-      {lines === null ? <Spinner className="size-6" /> : lines.length === 0 ? (
+      {view === 'arquivos' ? <ImportsList account={account} onMoved={(m, to) => { setMsg(m); void reload(); setAccount(to); setView('conciliado') }} /> : lines === null ? <Spinner className="size-6" /> : lines.length === 0 ? (
         <p className="text-sm text-stone-500">{view === 'pendente' ? 'Nada a conciliar nesta conta. Importe um extrato para começar.' : 'Nada aqui.'}</p>
       ) : view === 'pendente' && !readOnly ? (
         <ul className="space-y-2">{lines.map((l) => <LineRow key={l.id + (ruleFor(l)?.id ?? '')} l={l} rule={ruleFor(l)} receivables={receivables} onDone={() => void load()} onDraft={(id, c) => setDrafts((m) => new Map(m).set(id, c))} />)}</ul>
