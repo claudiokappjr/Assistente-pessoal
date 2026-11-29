@@ -182,7 +182,7 @@ function IrpfImport({ onClose }: { onClose: () => void }) {
         const opening = oy === year ? a.value_cents : a.value_prev_cents
         const { error } = await supabase.from('fin_accounts').insert({
           name: a.name.slice(0, 80), kind: accountKindFor(a), bank: bankFrom(a.name), account_ref: a.identifier?.slice(0, 40) ?? null,
-          opening_balance_cents: opening, opening_on: `${oy}-12-31`, archived: a.value_cents === 0 && opening === 0, notes: a.description, ...irpf,
+          opening_balance_cents: opening, opening_on: `${oy}-12-31`, archived: false, notes: a.description, ...irpf,
         })
         if (error) { setBusy(''); return setError(errorMessage(error)) }
         continue
@@ -286,7 +286,7 @@ function MoveAccountsBanner() {
       const { error } = await supabase.from('fin_accounts').insert({
         name: a.name.slice(0, 80), kind: accountKindFor({ kind: a.kind, name: a.name, description: a.notes }), bank: bankFrom(a.name),
         account_ref: a.details?.identificador?.slice(0, 40) ?? null, opening_balance_cents: opening, opening_on: `${oy}-12-31`,
-        archived: (a.irpf_value_cents ?? 0) === 0 && opening === 0, notes: a.notes,
+        archived: false, notes: a.notes,
         irpf_year: y, irpf_value_prev_cents: a.irpf_value_prev_cents, irpf_value_cents: a.irpf_value_cents, irpf_code: a.irpf_code,
       })
       if (!error) await supabase.from('fin_assets').delete().eq('id', a.id)

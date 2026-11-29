@@ -363,7 +363,8 @@ function ImportsList({ account, onMoved }: { account: string; onMoved: (msg: str
     setRows(imps.map((i) => ({ ...i, pend: (ls ?? []).filter((l) => l.import_id === i.id && l.status === 'pendente').length, conc: (ls ?? []).filter((l) => l.import_id === i.id && l.status === 'conciliado').length })))
   }, [account])
   useEffect(() => { setRows(null); void load() }, [load])
-  const others = accounts.filter((a) => !a.archived && a.id !== account)
+  // Inclui as arquivadas (ex.: conta zerada no IR) para não sumirem da lista.
+  const others = accounts.filter((a) => a.id !== account).sort((x, y) => Number(x.archived) - Number(y.archived) || x.name.localeCompare(y.name))
   async function move(i: ImportRow) {
     const to = target[i.id]
     const dest = accounts.find((a) => a.id === to)
@@ -394,7 +395,7 @@ function ImportsList({ account, onMoved }: { account: string; onMoved: (msg: str
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <select className="input !w-auto flex-1 !py-1.5" value={target[i.id] ?? ''} onChange={(e) => setTarget({ ...target, [i.id]: e.target.value })}>
                   <option value="">Mover para a conta…</option>
-                  {others.map((a) => <option key={a.id} value={a.id}>{a.name}{a.bank ? ` · ${a.bank}` : ''}</option>)}
+                  {others.map((a) => <option key={a.id} value={a.id}>{a.name}{a.archived ? ' (arquivada)' : ''}</option>)}
                 </select>
                 <button className="btn-primary !px-3 !py-1.5" disabled={!target[i.id] || busy === i.id} onClick={() => void move(i)}>{busy === i.id ? <Spinner /> : <ArrowRightLeft className="size-4" />} Mover</button>
               </div>
