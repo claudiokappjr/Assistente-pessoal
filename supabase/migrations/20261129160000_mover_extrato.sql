@@ -9,20 +9,21 @@ begin
     raise exception 'Conta não encontrada' using errcode = '42501';
   end if;
   if imp.account_id = _account then return 0; end if;
-  -- Linhas iguais que já estão na conta de destino (importadas lá também) ficam de fora:
-  -- se ainda não conciliadas aqui, são apagadas; se conciliadas, o usuário decide.
   select count(*) into dup from public.fin_statement_lines l
    where l.import_id = _import and l.status = 'conciliado'
      and exists (select 1 from public.fin_statement_lines d where d.owner_id = l.owner_id and d.account_id = _account and d.fitid = l.fitid);
   if dup > 0 then
     raise exception '% lançamento(s) conciliado(s) deste arquivo já existem na conta de destino. Desfaça-os antes de mover.', dup using errcode = 'P0001';
   end if;
-  delete from public.fin_statement_lines l
+  -- Repetidas ainda pendentes ficam onde estão, marcadas como ignoradas (nada é apagado).
+  update public.fin_statement_lines l set status = 'ignorado'
    where l.import_id = _import
      and exists (select 1 from public.fin_statement_lines d where d.owner_id = l.owner_id and d.account_id = _account and d.fitid = l.fitid);
   update public.finance_transactions set account_id = _account
    where id in (select transaction_id from public.fin_statement_lines where import_id = _import and transaction_id is not null);
-  update public.fin_statement_lines set account_id = _account where import_id = _import;
+  update public.fin_statement_lines l set account_id = _account
+   where l.import_id = _import
+     and not exists (select 1 from public.fin_statement_lines d where d.owner_id = l.owner_id and d.account_id = _account and d.fitid = l.fitid);
   get diagnostics n = row_count;
   update public.fin_imports set account_id = _account where id = _import;
   return n;
