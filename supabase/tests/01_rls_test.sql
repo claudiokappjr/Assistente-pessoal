@@ -806,4 +806,45 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
 select test.ok((select count(*) from public.client_credits) = 0, 'Admin não vê créditos');
 rollback;
 
+-- Finanças completas: categorias, extrato, conciliação com aprendizado, patrimônio, projetos, dívidas.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select test.ok(public.fin_seed_categories() > 20, 'Cria categorias iniciais');
+select test.ok(public.fin_seed_categories() = 0, 'Não duplica categorias');
+insert into public.fin_accounts (id, name, bank) values ('00000000-0000-0000-0000-0000000000b1', 'Conta corrente', 'Banco X');
+insert into public.fin_statement_lines (id, account_id, posted_on, amount_cents, description, fitid) values
+  ('00000000-0000-0000-0000-0000000000b2', '00000000-0000-0000-0000-0000000000b1', '2026-11-03', -15230, 'COMPRA CARTAO MERCADO SAO JOAO 03/11', 'f1'),
+  ('00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000b1', '2026-11-10', -9870, 'COMPRA CARTAO MERCADO SAO JOAO 10/11', 'f2'),
+  ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000b1', '2026-11-12', -500000, 'TED OBRA SITIO', 'f3'),
+  ('00000000-0000-0000-0000-0000000000b5', '00000000-0000-0000-0000-0000000000b1', '2026-11-15', -120000, 'PARCELA FINANCIAMENTO', 'f4');
+select test.fails($$insert into public.fin_statement_lines (account_id, posted_on, amount_cents, description, fitid) values ('00000000-0000-0000-0000-0000000000b1', '2026-11-03', -1, 'x', 'f1')$$, 'Extrato importado de novo não duplica');
+select test.fails($$select public.fin_reconcile('00000000-0000-0000-0000-0000000000b2', (select id from public.fin_categories where name = 'Salário'))$$, 'Categoria de receita não vale para saída de dinheiro');
+select public.fin_reconcile('00000000-0000-0000-0000-0000000000b2', (select id from public.fin_categories where name = 'Supermercado'), 'Mercado');
+select test.ok((select status from public.fin_statement_lines where id = '00000000-0000-0000-0000-0000000000b2') = 'conciliado'
+  and (select count(*) from public.finance_transactions where description = 'Mercado' and amount_cents = 15230 and reconciled) = 1, 'Conciliar cria o lançamento');
+select test.ok((select count(*) from public.fin_rules where pattern = public.fin_norm('COMPRA CARTAO MERCADO SAO JOAO 03/11')) = 1, 'Aprende a regra');
+select test.ok(public.fin_auto_reconcile('00000000-0000-0000-0000-0000000000b1') = 1, 'Concilia sozinho o parecido');
+select test.ok((select auto_reconciled from public.finance_transactions where amount_cents = 9870), 'Marca o que foi conciliado sozinho');
+insert into public.fin_projects (id, name) values ('00000000-0000-0000-0000-0000000000b6', 'Sítio');
+insert into public.fin_assets (id, name, kind, project_id) values ('00000000-0000-0000-0000-0000000000b7', 'Sítio Boa Vista', 'imovel_rural', '00000000-0000-0000-0000-0000000000b6');
+select public.fin_reconcile('00000000-0000-0000-0000-0000000000b4', (select id from public.fin_categories where name = 'Investimento em bens e projetos'), null, '00000000-0000-0000-0000-0000000000b7');
+select test.ok((select project_id from public.finance_transactions where amount_cents = 500000) = '00000000-0000-0000-0000-0000000000b6'
+  and (select count(*) from public.fin_asset_entries where asset_id = '00000000-0000-0000-0000-0000000000b7' and kind = 'compra') = 1, 'Lançamento no bem cai no projeto e no custo do bem');
+insert into public.fin_debts (id, name, principal_cents) values ('00000000-0000-0000-0000-0000000000b8', 'Financiamento', 10000000);
+select public.fin_reconcile('00000000-0000-0000-0000-0000000000b5', (select id from public.fin_categories where name = 'Pagamento de dívidas'), null, null, null, null, '00000000-0000-0000-0000-0000000000b8');
+select test.ok((select count(*) from public.fin_debt_payments where debt_id = '00000000-0000-0000-0000-0000000000b8') = 1, 'Pagamento entra na dívida');
+select public.fin_unreconcile('00000000-0000-0000-0000-0000000000b4');
+select test.ok((select status from public.fin_statement_lines where id = '00000000-0000-0000-0000-0000000000b4') = 'pendente'
+  and (select count(*) from public.fin_asset_entries where asset_id = '00000000-0000-0000-0000-0000000000b7') = 0, 'Desfazer conciliação limpa tudo');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+insert into public.fin_accounts (id, name) values ('00000000-0000-0000-0000-0000000000b9', 'Conta do Bruno');
+select test.ok((select count(*) from public.fin_accounts) = 1 and (select count(*) from public.fin_rules) = 0, 'Ninguém vê as finanças de outra pessoa');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select test.fails($$insert into public.finance_transactions (kind, amount_cents, description, account_id) values ('despesa', 100, 'x', '00000000-0000-0000-0000-0000000000b9')$$, 'Não liga lançamento à conta de outra pessoa');
+select test.fails($$select public.fin_reconcile('00000000-0000-0000-0000-0000000000b4', null, null, '00000000-0000-0000-0000-0000000000b9')$$, 'Não liga a bem que não é seu');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select test.ok((select count(*) from public.fin_accounts) = 0 and (select count(*) from public.fin_assets) = 0, 'Admin não vê finanças');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

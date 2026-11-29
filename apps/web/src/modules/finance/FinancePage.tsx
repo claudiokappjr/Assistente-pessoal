@@ -1,0 +1,334 @@
+import { ArrowLeftRight, Building2, FolderKanban, Landmark, LayoutDashboard, List, Pencil, Plus, Settings2, Sparkles, Trash2, WalletCards } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { useAuth } from '../../auth/AuthProvider'
+import { PendingDrafts } from '../../components/PendingDrafts'
+import { Alert, EmptyState, PageHeader, Spinner } from '../../components/ui'
+import { errorMessage, supabase } from '../../lib/supabase'
+import { money, todayISO } from '../config'
+import { BarChart, useCountUp, useShown } from '../wellness/charts'
+import { FinProvider, Modal, useFin } from './data'
+import { AssetsTab, DebtsTab, debtBalance, ProjectsTab } from './Patrimony'
+import { ReconcileTab } from './Reconcile'
+import { ACCOUNT_KINDS, br, centsToInput, groupOf, parseMoney, position, type Account, type Category, type Rule, type Tx } from './lib'
+
+const TABS = [
+  { key: 'resumo', label: 'Resumo', icon: LayoutDashboard },
+  { key: 'extrato', label: 'Extrato', icon: List },
+  { key: 'conciliacao', label: 'Conciliação', icon: ArrowLeftRight },
+  { key: 'patrimonio', label: 'Patrimônio', icon: Building2 },
+  { key: 'projetos', label: 'Projetos', icon: FolderKanban },
+  { key: 'dividas', label: 'Dívidas', icon: Landmark },
+  { key: 'cadastros', label: 'Contas e categorias', icon: Settings2 },
+] as const
+type TabKey = typeof TABS[number]['key']
+
+const monthStart = (d = todayISO()) => `${d.slice(0, 7)}-01`
+const Money = ({ cents, className = '' }: { cents: number; className?: string }) => <span className={`tabular-nums ${className}`}>{money(useCountUp(cents))}</span>
+
+// ------------------------------------------------------------------ lançamento (criar/editar)
+function TxForm({ initial, onClose, onSaved }: { initial: Tx | null; onClose: () => void; onSaved: () => void }) {
+  const { accounts, categories, assets, projects, debts } = useFin()
+  const [f, setF] = useState({
+    kind: initial?.kind ?? 'despesa', status: initial?.status ?? 'realizado', description: initial?.description ?? '', amount: centsToInput(initial?.amount_cents),
+    occurred_on: initial?.occurred_on ?? todayISO(), due_on: initial?.due_on ?? '', account_id: initial?.account_id ?? '', category_id: initial?.category_id ?? '',
+    asset_id: initial?.asset_id ?? '', project_id: initial?.project_id ?? '', debt_id: initial?.debt_id ?? '', payment_method: initial?.payment_method ?? '', notes: initial?.notes ?? '',
+  })
+  const [error, setError] = useState('')
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }))
+  const cats = categories.filter((c) => !c.archived && (c.kind === f.kind || c.kind === 'transferencia'))
+  async function save(e: FormEvent) {
+    e.preventDefault(); setError('')
+    const amount = parseMoney(f.amount)
+    if (!amount) return setError('Informe o valor.')
+    const row = {
+      kind: f.kind, status: f.status, description: f.description.trim(), amount_cents: amount, occurred_on: f.occurred_on, due_on: f.status === 'previsto' ? (f.due_on || null) : null,
+      account_id: f.account_id || null, category_id: f.category_id || null, category: categories.find((c) => c.id === f.category_id)?.name ?? null,
+      asset_id: f.asset_id || null, project_id: f.project_id || null, debt_id: f.debt_id || null, payment_method: f.payment_method.trim() || null, notes: f.notes.trim() || null,
+    }
+    const { error } = initial ? await supabase.from('finance_transactions').update(row).eq('id', initial.id) : await supabase.from('finance_transactions').insert(row)
+    if (error) return setError(errorMessage(error))
+    onSaved()
+  }
+  async function remove() {
+    if (!initial || !confirm('Apagar este lançamento?')) return
+    await supabase.from('fin_statement_lines').update({ status: 'pendente', transaction_id: null }).eq('transaction_id', initial.id)
+    await supabase.from('finance_transactions').delete().eq('id', initial.id); onSaved()
+  }
+  return (
+    <Modal title={initial ? 'Editar lançamento' : 'Novo lançamento'} onClose={onClose}>
+      <form onSubmit={save} className="space-y-3">
+        <div className="grid grid-cols-2 gap-2">
+          <select className="input" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value as Tx['kind'], category_id: '' })}><option value="despesa">Despesa</option><option value="receita">Receita</option></select>
+          <select className="input" value={f.status} onChange={set('status')}><option value="realizado">Realizado</option><option value="previsto">Previsto (a pagar/receber)</option></select>
+        </div>
+        <input className="input" required placeholder="Descrição" value={f.description} onChange={set('description')} />
+        <div className="grid grid-cols-2 gap-2">
+          <input inputMode="decimal" className="input" required placeholder="Valor R$" value={f.amount} onChange={set('amount')} />
+          <input type="date" className="input" value={f.occurred_on} onChange={set('occurred_on')} />
+        </div>
+        {f.status === 'previsto' && <label className="block"><span className="label">Vencimento</span><input type="date" className="input" value={f.due_on} onChange={set('due_on')} /></label>}
+        <div className="grid grid-cols-2 gap-2">
+          <select className="input" value={f.category_id} onChange={set('category_id')}><option value="">Categoria…</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.kind === 'transferencia' ? '↔ ' : ''}{c.name}</option>)}</select>
+          <select className="input" value={f.account_id} onChange={set('account_id')}><option value="">Conta…</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+        </div>
+        <div className="grid grid-cols-3 gap-2">
+          <select className="input" value={f.asset_id} onChange={set('asset_id')}><option value="">Bem…</option>{assets.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+          <select className="input" value={f.project_id} onChange={set('project_id')}><option value="">Projeto…</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+          <select className="input" value={f.debt_id} onChange={set('debt_id')}><option value="">Dívida…</option>{debts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+        </div>
+        <input className="input" placeholder="Forma de pagamento (opcional)" value={f.payment_method} onChange={set('payment_method')} />
+        <textarea className="input min-h-14" placeholder="Observações" value={f.notes} onChange={set('notes')} />
+        {error && <Alert>{error}</Alert>}
+        <div className="flex gap-2">{initial && <button type="button" className="btn-danger" onClick={() => void remove()}><Trash2 className="size-4" /> Apagar</button>}<button className="btn-primary ml-auto">Salvar</button></div>
+      </form>
+    </Modal>
+  )
+}
+
+// ------------------------------------------------------------------ extrato (lista geral ou filtrada)
+function StatementTab() {
+  const { accounts, categories, readOnly, owner } = useFin()
+  const [flt, setFlt] = useState({ account: '', from: monthStart(), to: todayISO(), category: '', text: '', status: '' })
+  const [rows, setRows] = useState<Tx[] | null>(null)
+  const [edit, setEdit] = useState<Tx | 'novo' | null>(null)
+  const load = useCallback(async () => {
+    let q = supabase.from('finance_transactions').select('*').eq('owner_id', owner).gte('occurred_on', flt.from).lte('occurred_on', flt.to).order('occurred_on', { ascending: false }).limit(1000)
+    if (flt.account) q = flt.account === 'sem' ? q.is('account_id', null) : q.eq('account_id', flt.account)
+    if (flt.category) q = flt.category === 'sem' ? q.is('category_id', null) : q.eq('category_id', flt.category)
+    if (flt.status) q = q.eq('status', flt.status)
+    if (flt.text.trim()) q = q.ilike('description', `%${flt.text.trim()}%`)
+    const { data } = await q
+    setRows((data ?? []) as Tx[])
+  }, [flt, owner])
+  useEffect(() => { setRows(null); void load() }, [load])
+  const transfer = new Set(categories.filter((c) => c.kind === 'transferencia').map((c) => c.id))
+  const counted = (rows ?? []).filter((t) => !t.category_id || !transfer.has(t.category_id))
+  const inc = counted.filter((t) => t.kind === 'receita').reduce((s, t) => s + t.amount_cents, 0)
+  const out = counted.filter((t) => t.kind === 'despesa').reduce((s, t) => s + t.amount_cents, 0)
+  const acc = (id: string | null) => accounts.find((a) => a.id === id)?.name
+  const set = (k: keyof typeof flt) => (e: { target: { value: string } }) => setFlt((x) => ({ ...x, [k]: e.target.value }))
+  return (
+    <div className="space-y-3">
+      <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        <select className="input !py-1.5" value={flt.account} onChange={set('account')}><option value="">Todas as contas</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}<option value="sem">Sem conta</option></select>
+        <input type="date" className="input !py-1.5" value={flt.from} onChange={set('from')} />
+        <input type="date" className="input !py-1.5" value={flt.to} onChange={set('to')} />
+        <select className="input !py-1.5" value={flt.category} onChange={set('category')}><option value="">Todas as categorias</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}<option value="sem">Sem categoria</option></select>
+        <select className="input !py-1.5" value={flt.status} onChange={set('status')}><option value="">Realizados e previstos</option><option value="realizado">Realizados</option><option value="previsto">Previstos</option></select>
+        <input className="input !py-1.5" placeholder="Buscar…" value={flt.text} onChange={set('text')} />
+      </div>
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <span>Entradas <b className="text-emerald-600">{money(inc)}</b></span><span>Saídas <b className="text-red-600">{money(out)}</b></span><span>Saldo <b>{money(inc - out)}</b></span>
+        <span className="text-xs text-stone-500">(transferências não contam)</span>
+        {!readOnly && <button className="btn-primary ml-auto !py-1.5" onClick={() => setEdit('novo')}><Plus className="size-4" /> Lançamento</button>}
+      </div>
+      {rows === null ? <Spinner className="size-6" /> : rows.length === 0 ? <p className="text-sm text-stone-500">Nenhum lançamento nesse filtro.</p> : (
+        <ul className="divide-y divide-stone-100 overflow-hidden rounded-2xl border border-stone-200 bg-white text-sm dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900">
+          {rows.map((t) => (
+            <li key={t.id}>
+              <button disabled={readOnly} onClick={() => setEdit(t)} className="flex w-full items-center gap-3 px-3 py-2 text-left enabled:hover:bg-stone-50 dark:enabled:hover:bg-stone-800/50">
+                <span className="w-20 shrink-0 tabular-nums text-stone-500">{br(t.occurred_on)}</span>
+                <span className="min-w-0 flex-1"><span className="block truncate">{t.description}</span><span className="block truncate text-xs text-stone-500">{[t.category ?? 'sem categoria', acc(t.account_id), t.status === 'previsto' ? 'previsto' : null, t.auto_reconciled ? 'conciliado sozinho' : null].filter(Boolean).join(' · ')}</span></span>
+                <span className={`shrink-0 tabular-nums ${t.category_id && transfer.has(t.category_id) ? 'text-stone-500' : t.kind === 'despesa' ? 'text-red-600' : 'text-emerald-600'}`}>{t.kind === 'despesa' ? '−' : '+'}{money(t.amount_cents)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {edit && <TxForm initial={edit === 'novo' ? null : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void load() }} />}
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ resumo
+function SummaryTab({ go }: { go: (t: TabKey) => void }) {
+  const { accounts, categories, assets, entries, debts, payments, owner } = useFin()
+  const shown = useShown(80)
+  const [tx, setTx] = useState<Tx[] | null>(null)
+  const [pending, setPending] = useState(0)
+  useEffect(() => {
+    const from = new Date(); from.setMonth(from.getMonth() - 5); from.setDate(1)
+    void Promise.all([
+      supabase.from('finance_transactions').select('kind, status, amount_cents, occurred_on, category_id, category, account_id').eq('owner_id', owner).gte('occurred_on', from.toISOString().slice(0, 10)).limit(5000),
+      supabase.from('fin_statement_lines').select('id', { count: 'exact', head: true }).eq('owner_id', owner).eq('status', 'pendente'),
+    ]).then(([t, p]) => { setTx((t.data ?? []) as Tx[]); setPending(p.count ?? 0) })
+  }, [owner])
+  const transfer = new Set(categories.filter((c) => c.kind === 'transferencia').map((c) => c.id))
+  const real = (tx ?? []).filter((t) => t.status === 'realizado' && !(t.category_id && transfer.has(t.category_id)))
+  const ym = todayISO().slice(0, 7)
+  const month = real.filter((t) => t.occurred_on.startsWith(ym))
+  const inc = month.filter((t) => t.kind === 'receita').reduce((s, t) => s + t.amount_cents, 0)
+  const out = month.filter((t) => t.kind === 'despesa').reduce((s, t) => s + t.amount_cents, 0)
+  const byCat = useMemo(() => {
+    const m = new Map<string, number>()
+    month.filter((t) => t.kind === 'despesa').forEach((t) => m.set(t.category ?? 'Sem categoria', (m.get(t.category ?? 'Sem categoria') ?? 0) + t.amount_cents))
+    return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)
+  }, [month])
+  const chart = Array.from({ length: 6 }, (_, i) => {
+    const d = new Date(); d.setDate(15); d.setMonth(d.getMonth() - 5 + i)
+    const k = d.toISOString().slice(0, 7)
+    const xs = real.filter((t) => t.occurred_on.startsWith(k))
+    return { key: k, label: new Intl.DateTimeFormat('pt-BR', { month: 'short' }).format(d).replace('.', ''), a: xs.filter((t) => t.kind === 'receita').reduce((s, t) => s + t.amount_cents, 0) / 100, b: xs.filter((t) => t.kind === 'despesa').reduce((s, t) => s + t.amount_cents, 0) / 100 }
+  })
+  const assetsValue = assets.filter((a) => a.status === 'ativo' && a.kind !== 'conta_saldo').reduce((s, a) => s + position(a, entries.filter((e) => e.asset_id === a.id)).value, 0)
+  const debtValue = debts.filter((d) => d.status === 'ativa').reduce((s, d) => s + debtBalance(d, payments.filter((p) => p.debt_id === d.id)), 0)
+  const [balances, setBalances] = useState<Map<string, number>>(new Map())
+  useEffect(() => {
+    if (!accounts.length) return
+    void supabase.from('finance_transactions').select('account_id, kind, amount_cents').eq('owner_id', owner).eq('status', 'realizado').not('account_id', 'is', null).limit(20000).then(({ data }) => {
+      const m = new Map<string, number>(accounts.map((a) => [a.id, a.opening_balance_cents]))
+      for (const t of data ?? []) m.set(t.account_id, (m.get(t.account_id) ?? 0) + (t.kind === 'receita' ? t.amount_cents : -t.amount_cents))
+      setBalances(m)
+    })
+  }, [accounts, owner])
+  const cash = accounts.filter((a) => !a.archived).reduce((s, a) => s + (balances.get(a.id) ?? 0), 0)
+  const maxCat = Math.max(1, ...byCat.map(([, v]) => v))
+  if (tx === null) return <Spinner className="size-6" />
+  return (
+    <div className="space-y-4">
+      {pending > 0 && <button onClick={() => go('conciliacao')} className="flex w-full items-center gap-2 rounded-2xl bg-amber-50 p-3 text-left text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200"><ArrowLeftRight className="size-4" /><span className="flex-1"><b>{pending}</b> lançamento(s) do extrato esperando conciliação.</span><span className="underline">Conciliar</span></button>}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="card !p-4"><div className="text-xs text-stone-500">Entradas do mês</div><Money cents={inc} className="font-display text-2xl font-semibold text-emerald-600" /></div>
+        <div className="card !p-4"><div className="text-xs text-stone-500">Saídas do mês</div><Money cents={out} className="font-display text-2xl font-semibold text-red-600" /></div>
+        <div className="card !p-4"><div className="text-xs text-stone-500">Saldo em contas</div><Money cents={cash} className="font-display text-2xl font-semibold" /><div className="text-[10px] text-stone-400">saldo inicial + lançamentos com conta</div></div>
+        <button onClick={() => go('patrimonio')} className="card !p-4 text-left"><div className="text-xs text-stone-500">Patrimônio líquido</div><Money cents={assetsValue + cash - debtValue} className="font-display text-2xl font-semibold" /><div className="text-[10px] text-stone-400">bens + contas − dívidas</div></button>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <section className="card"><h3 className="mb-1 text-sm font-semibold">Entradas × saídas (6 meses)</h3>
+          <div className="mb-2 flex gap-3 text-xs text-stone-500"><span className="flex items-center gap-1"><span className="size-2.5 rounded-sm bg-emerald-500" /> Entradas</span><span className="flex items-center gap-1"><span className="size-2.5 rounded-sm bg-red-400" /> Saídas</span></div>
+          <BarChart data={chart} aLabel="Entradas" bLabel="Saídas" unit="R$" aClass="fill-emerald-500" bClass="fill-red-400" height={170} /></section>
+        <section className="card"><h3 className="mb-2 text-sm font-semibold">Para onde foi o dinheiro este mês</h3>
+          {byCat.length === 0 ? <p className="text-sm text-stone-500">Sem despesas no mês.</p> : (
+            <ul className="space-y-1.5">{byCat.map(([c, v], i) => (
+              <li key={c}><div className="mb-0.5 flex justify-between text-sm"><span className="truncate">{c}</span><span className="tabular-nums text-stone-500">{money(v)}</span></div>
+                <div className="h-2 overflow-hidden rounded-full bg-stone-200 dark:bg-stone-800"><div className="h-full rounded-full bg-red-400 transition-[width] duration-700 ease-out" style={{ width: shown ? `${(v / maxCat) * 100}%` : '0%', transitionDelay: `${i * 60}ms` }} /></div></li>
+            ))}</ul>
+          )}</section>
+      </div>
+      {accounts.length > 0 && (
+        <section className="card"><h3 className="mb-2 text-sm font-semibold">Contas</h3>
+          <ul className="divide-y divide-stone-100 text-sm dark:divide-stone-800">{accounts.filter((a) => !a.archived).map((a) => <li key={a.id} className="flex justify-between py-1.5"><span>{a.name} <span className="text-xs text-stone-500">· {ACCOUNT_KINDS[a.kind]}</span></span><span className="tabular-nums">{money(balances.get(a.id) ?? a.opening_balance_cents)}</span></li>)}</ul></section>
+      )}
+      {assets.length > 0 && <p className="text-xs text-stone-500">Maior grupo do patrimônio: {groupOf([...assets].sort((x, y) => position(y, entries.filter((e) => e.asset_id === y.id)).value - position(x, entries.filter((e) => e.asset_id === x.id)).value)[0].kind).label}.</p>}
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ contas, categorias e regras
+function SetupTab() {
+  const { accounts, categories, assets, projects, debts, readOnly, reload, owner } = useFin()
+  const [acc, setAcc] = useState<Partial<Account> | null>(null)
+  const [newCat, setNewCat] = useState({ name: '', kind: 'despesa' as Category['kind'] })
+  const [rules, setRules] = useState<Rule[]>([])
+  const [error, setError] = useState('')
+  const loadRules = useCallback(async () => { const { data } = await supabase.from('fin_rules').select('*').eq('owner_id', owner).order('hits', { ascending: false }); setRules((data ?? []) as Rule[]) }, [owner])
+  useEffect(() => { void loadRules() }, [loadRules])
+  async function saveAcc(e: FormEvent) {
+    e.preventDefault(); setError('')
+    if (!acc?.name?.trim()) return
+    const row = { name: acc.name.trim(), kind: acc.kind ?? 'corrente', bank: acc.bank?.trim() || null, account_ref: acc.account_ref?.trim() || null, opening_balance_cents: acc.opening_balance_cents ?? 0, opening_on: acc.opening_on || null, archived: acc.archived ?? false }
+    const { error } = acc.id ? await supabase.from('fin_accounts').update(row).eq('id', acc.id) : await supabase.from('fin_accounts').insert(row)
+    if (error) return setError(errorMessage(error))
+    setAcc(null); await reload()
+  }
+  async function addCat() { if (!newCat.name.trim()) return; const { error } = await supabase.from('fin_categories').insert({ name: newCat.name.trim(), kind: newCat.kind }); if (error) setError(errorMessage(error)); else { setNewCat({ ...newCat, name: '' }); await reload() } }
+  async function renameCat(c: Category) { const n = prompt('Novo nome da categoria', c.name); if (n?.trim()) { await supabase.from('fin_categories').update({ name: n.trim() }).eq('id', c.id); await reload() } }
+  async function archiveCat(c: Category) { await supabase.from('fin_categories').update({ archived: !c.archived }).eq('id', c.id); await reload() }
+  const name = (list: { id: string; name: string }[], id: string | null) => list.find((x) => x.id === id)?.name
+  return (
+    <div className="space-y-6">
+      {error && <Alert>{error}</Alert>}
+      <section>
+        <div className="mb-2 flex items-center justify-between"><h3 className="font-medium">Contas e cartões</h3>{!readOnly && <button className="btn-primary !py-1.5" onClick={() => setAcc({ kind: 'corrente' })}><Plus className="size-4" /> Conta</button>}</div>
+        {accounts.length === 0 ? <EmptyState icon={WalletCards} title="Nenhuma conta">Cadastre cada conta bancária ou cartão que você vai conciliar.</EmptyState> : (
+          <ul className="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white text-sm dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900">
+            {accounts.map((a) => <li key={a.id} className="flex items-center gap-2 px-3 py-2"><span className="flex-1">{a.name} <span className="text-xs text-stone-500">· {ACCOUNT_KINDS[a.kind]}{a.bank ? ` · ${a.bank}` : ''}{a.account_ref ? ` · ${a.account_ref}` : ''}{a.archived ? ' · arquivada' : ''}</span></span>{!readOnly && <button className="btn-ghost !p-1" onClick={() => setAcc(a)} aria-label="Editar"><Pencil className="size-4" /></button>}</li>)}
+          </ul>
+        )}
+      </section>
+      <section>
+        <h3 className="mb-2 font-medium">Categorias</h3>
+        {!readOnly && <div className="mb-2 flex gap-2"><select className="input max-w-[9rem] !py-1.5" value={newCat.kind} onChange={(e) => setNewCat({ ...newCat, kind: e.target.value as Category['kind'] })}><option value="despesa">Despesa</option><option value="receita">Receita</option><option value="transferencia">Transferência</option></select><input className="input !py-1.5" placeholder="Nova categoria" value={newCat.name} onChange={(e) => setNewCat({ ...newCat, name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && void addCat()} /><button className="btn-primary !py-1.5" onClick={() => void addCat()}><Plus className="size-4" /></button></div>}
+        <div className="grid gap-3 sm:grid-cols-3">
+          {(['despesa', 'receita', 'transferencia'] as const).map((k) => (
+            <div key={k}><div className="mb-1 text-xs font-semibold uppercase tracking-wide text-stone-500">{k === 'despesa' ? 'Despesas' : k === 'receita' ? 'Receitas' : 'Transferências'}</div>
+              <ul className="space-y-1 text-sm">{categories.filter((c) => c.kind === k).map((c) => (
+                <li key={c.id} className={`flex items-center gap-1 rounded-lg px-2 py-1 ${c.archived ? 'opacity-50' : 'bg-stone-50 dark:bg-stone-800/50'}`}><span className="flex-1 truncate">{c.name}</span>{!readOnly && <><button className="btn-ghost !p-0.5" onClick={() => void renameCat(c)} aria-label="Renomear"><Pencil className="size-3.5" /></button><button className="text-[11px] text-stone-500 underline" onClick={() => void archiveCat(c)}>{c.archived ? 'reativar' : 'ocultar'}</button></>}</li>
+              ))}</ul></div>
+          ))}
+        </div>
+      </section>
+      <section>
+        <h3 className="mb-1 flex items-center gap-1.5 font-medium"><Sparkles className="size-4 text-violet-600" /> Regras aprendidas</h3>
+        <p className="mb-2 text-xs text-stone-500">Criadas quando você concilia com "Lembrar para os próximos". Com "automática" ligada, lançamentos iguais no próximo extrato são conciliados sozinhos.</p>
+        {rules.length === 0 ? <p className="text-sm text-stone-500">Nenhuma ainda.</p> : (
+          <ul className="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white text-sm dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900">
+            {rules.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                <span className="min-w-0 flex-1"><code className="text-xs">{r.pattern}</code><br /><span className="text-xs text-stone-500">→ {name(categories, r.category_id) ?? '—'}{r.description ? ` · "${r.description}"` : ''}{r.asset_id ? ` · bem: ${name(assets, r.asset_id)}` : ''}{r.project_id ? ` · projeto: ${name(projects, r.project_id)}` : ''}{r.debt_id ? ` · dívida: ${name(debts, r.debt_id)}` : ''} · usada {r.hits}×</span></span>
+                {!readOnly && <><label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={r.auto} onChange={async (e) => { await supabase.from('fin_rules').update({ auto: e.target.checked }).eq('id', r.id); void loadRules() }} /> automática</label>
+                  <button className="btn-ghost !p-1" onClick={async () => { await supabase.from('fin_rules').delete().eq('id', r.id); void loadRules() }} aria-label="Apagar regra"><Trash2 className="size-3.5" /></button></>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      {acc && (
+        <Modal title={acc.id ? 'Editar conta' : 'Nova conta'} onClose={() => setAcc(null)}>
+          <form onSubmit={saveAcc} className="space-y-3">
+            <input className="input" required placeholder="Nome (ex.: Itaú corrente, Nubank cartão)" value={acc.name ?? ''} onChange={(e) => setAcc({ ...acc, name: e.target.value })} />
+            <div className="grid grid-cols-2 gap-2">
+              <select className="input" value={acc.kind ?? 'corrente'} onChange={(e) => setAcc({ ...acc, kind: e.target.value })}>{Object.entries(ACCOUNT_KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+              <input className="input" placeholder="Banco" value={acc.bank ?? ''} onChange={(e) => setAcc({ ...acc, bank: e.target.value })} />
+            </div>
+            <input className="input" placeholder="Agência/conta ou final do cartão (opcional)" value={acc.account_ref ?? ''} onChange={(e) => setAcc({ ...acc, account_ref: e.target.value })} />
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block"><span className="label">Saldo inicial (R$)</span><input inputMode="decimal" className="input" defaultValue={centsToInput(acc.opening_balance_cents ?? 0)} onChange={(e) => setAcc({ ...acc, opening_balance_cents: parseMoney(e.target.value) ?? 0 })} /></label>
+              <label className="block"><span className="label">Na data</span><input type="date" className="input" value={acc.opening_on ?? ''} onChange={(e) => setAcc({ ...acc, opening_on: e.target.value })} /></label>
+            </div>
+            {acc.id && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={acc.archived ?? false} onChange={(e) => setAcc({ ...acc, archived: e.target.checked })} /> Arquivar (conta encerrada)</label>}
+            <button className="btn-primary w-full">Salvar</button>
+          </form>
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ página
+function Inner({ embedded }: { embedded: boolean }) {
+  const { loaded, readOnly } = useFin()
+  const [params, setParams] = useSearchParams()
+  const tab = (TABS.some((t) => t.key === params.get('aba')) ? params.get('aba') : 'resumo') as TabKey
+  const go = (t: TabKey) => { const p = new URLSearchParams(params); p.set('aba', t); setParams(p, { replace: true }) }
+  const [rk, setRk] = useState(0)
+  return (
+    <div>
+      {!embedded && <PageHeader title="Finanças" subtitle="Contas, conciliação do extrato, patrimônio, projetos e dívidas." actions={!readOnly && <Link to="/app/assistente" className="btn-outline"><Sparkles className="size-4" /> Pelo assistente</Link>} />}
+      {!embedded && !readOnly && <PendingDrafts moduleKey="financas" moduleName="Finanças" onDecided={() => setRk((k) => k + 1)} />}
+      <div className="-mx-1 mb-5 flex gap-1 overflow-x-auto px-1 pb-1">
+        {TABS.map((t) => (
+          <button key={t.key} onClick={() => go(t.key)} className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium ${tab === t.key ? 'bg-stone-900 text-white dark:bg-white dark:text-stone-900' : 'bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300'}`}><t.icon className="size-4" />{t.label}</button>
+        ))}
+      </div>
+      {!loaded ? <Spinner className="size-6" /> : (
+        <div key={rk}>
+          {tab === 'resumo' && <SummaryTab go={go} />}
+          {tab === 'extrato' && <StatementTab />}
+          {tab === 'conciliacao' && <ReconcileTab />}
+          {tab === 'patrimonio' && <AssetsTab />}
+          {tab === 'projetos' && <ProjectsTab />}
+          {tab === 'dividas' && <DebtsTab />}
+          {tab === 'cadastros' && <SetupTab />}
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function FinancePage({ ownerId, embedded = false }: { ownerId?: string; embedded?: boolean }) {
+  const { session } = useAuth()
+  const owner = ownerId ?? session!.user.id
+  return <FinProvider owner={owner} readOnly={owner !== session?.user.id}><Inner embedded={embedded} /></FinProvider>
+}

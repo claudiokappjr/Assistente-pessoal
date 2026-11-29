@@ -15,6 +15,7 @@ import { ExercisePage } from './modules/wellness/ExercisePage'
 import { ProAgendaPage, ProFinancePage } from './pages/pro/ProAgenda'
 import { MyConsultationsPage } from './pages/app/MyConsultations'
 import { CallProvider, VideoCallPage } from './pages/VideoCall'
+import { FinancePage } from './modules/finance/FinancePage'
 import { CyclePage } from './modules/cycle/CyclePage'
 import { PsychPage } from './modules/psych/PsychPage'
 import { MyProfessionalsPage } from './pages/app/Professionals'
@@ -52,12 +53,13 @@ export default function App() {
             <Route index element={<DashboardPage />} />
             <Route path="caixa-de-entrada" element={<InboxPage />} />
             <Route path="assistente" element={<AssistantPage />} />
-            {Object.values(MODULES).filter((m) => m.key !== 'nutricao' && m.key !== 'saude' && m.key !== 'exercicios' && m.key !== 'psicanalise' && m.key !== 'ciclo').map((m) => <Route key={m.key} path={m.key} element={<ModulePage key={m.key} config={m} />} />)}
+            {Object.values(MODULES).filter((m) => m.key !== 'nutricao' && m.key !== 'saude' && m.key !== 'exercicios' && m.key !== 'psicanalise' && m.key !== 'ciclo' && m.key !== 'financas').map((m) => <Route key={m.key} path={m.key} element={<ModulePage key={m.key} config={m} />} />)}
             <Route path="nutricao" element={<NutritionPage />} />
             <Route path="saude" element={<HealthPage />} />
             <Route path="exercicios" element={<ExercisePage />} />
             <Route path="psicanalise" element={<PsychPage />} />
             <Route path="ciclo" element={<CyclePage />} />
+            <Route path="financas" element={<FinancePage />} />
             <Route path="consulta/:id" element={<VideoCallPage />} />
             <Route path="consultas" element={<MyConsultationsPage />} />
             <Route path="profissionais" element={<MyProfessionalsPage />} />

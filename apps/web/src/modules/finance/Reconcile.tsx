@@ -1,0 +1,247 @@
+import { Check, CheckCheck, EyeOff, FileUp, Link2, RotateCcw, Sparkles, Undo2 } from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Alert, EmptyState, Spinner } from '../../components/ui'
+import { errorMessage, supabase } from '../../lib/supabase'
+import { money } from '../config'
+import { finNorm, Modal, useFin } from './data'
+import { br, decodeFile, ENTRY_KINDS, parseCSV, parseOFX, withFitids, type Parsed, type Rule, type StatementLine } from './lib'
+
+interface Choice { category_id: string; description: string; asset_id: string; asset_entry_kind: string; project_id: string; debt_id: string; learn: boolean }
+
+// ------------------------------------------------------------------ importar extrato
+function ImportDialog({ accountId, onClose, onDone }: { accountId: string; onClose: () => void; onDone: (msg: string) => void }) {
+  const { owner } = useFin()
+  const [busy, setBusy] = useState('')
+  const [error, setError] = useState('')
+  const [preview, setPreview] = useState<(Parsed & { source: 'ofx' | 'csv' | 'pdf'; file: string }) | null>(null)
+  const input = useRef<HTMLInputElement>(null)
+
+  async function pick(f: File) {
+    setError(''); setPreview(null)
+    const ext = f.name.split('.').pop()?.toLowerCase() ?? ''
+    try {
+      if (ext === 'ofx' || ext === 'qfx') return setPreview({ ...parseOFX(decodeFile(await f.arrayBuffer())), source: 'ofx', file: f.name })
+      if (ext === 'csv' || ext === 'txt') return setPreview({ ...parseCSV(decodeFile(await f.arrayBuffer())), source: 'csv', file: f.name })
+      if (ext !== 'pdf') return setError('Envie OFX (recomendado), CSV ou PDF.')
+      if (f.size > 15 * 1024 * 1024) return setError('PDF muito grande (máx. 15 MB).')
+      setBusy('Lendo o PDF com a IA… (pode levar até 1 minuto)')
+      const path = `${owner}/extratos/${crypto.randomUUID()}.pdf`
+      const up = await supabase.storage.from('finance-files').upload(path, f, { contentType: 'application/pdf' })
+      if (up.error) throw new Error(up.error.message)
+      const { data, error } = await supabase.functions.invoke('finance-doc-parse', { body: { path, kind: 'extrato' } })
+      if (error) {
+        let msg = 'Não consegui ler o PDF.'
+        try { msg = (await (error as { context?: Response }).context?.json())?.error ?? msg } catch { /* */ }
+        throw new Error(msg)
+      }
+      setPreview({ lines: withFitids(data.lines.map((l: { date: string; description: string; amount_cents: number }) => ({ posted_on: l.date, description: l.description, amount_cents: l.amount_cents })), 'pdf'), bank: data.bank, account_ref: data.account_ref, source: 'pdf', file: f.name })
+    } catch (e) { setError(e instanceof Error ? e.message : String(e)) } finally { setBusy('') }
+  }
+
+  async function save() {
+    if (!preview?.lines.length) return
+    setBusy('Salvando…'); setError('')
+    const dates = preview.lines.map((l) => l.posted_on).sort()
+    const { data: imp, error: e1 } = await supabase.from('fin_imports').insert({ account_id: accountId, source: preview.source, file_name: preview.file, period_start: dates[0], period_end: dates[dates.length - 1], lines_total: preview.lines.length }).select('id').single()
+    if (e1) { setBusy(''); return setError(errorMessage(e1)) }
+    // Linhas já importadas antes (mesmo identificador) são ignoradas.
+    const { data: ins, error: e2 } = await supabase.from('fin_statement_lines')
+      .upsert(preview.lines.map((l) => ({ ...l, account_id: accountId, import_id: imp.id })), { onConflict: 'owner_id,account_id,fitid', ignoreDuplicates: true }).select('id')
+    if (e2) { setBusy(''); return setError(errorMessage(e2)) }
+    await supabase.from('fin_imports').update({ lines_new: ins?.length ?? 0 }).eq('id', imp.id)
+    const { data: auto } = await supabase.rpc('fin_auto_reconcile', { _account: accountId })
+    setBusy('')
+    onDone(`${ins?.length ?? 0} lançamento(s) novo(s)${preview.lines.length - (ins?.length ?? 0) > 0 ? `, ${preview.lines.length - (ins?.length ?? 0)} já existiam` : ''}${auto ? `. ${auto} conciliado(s) sozinho(s) pelas regras aprendidas` : ''}.`)
+  }
+
+  const total = preview?.lines.reduce((s, l) => s + l.amount_cents, 0) ?? 0
+  return (
+    <Modal title="Importar extrato" onClose={onClose}>
+      <input ref={input} type="file" accept=".ofx,.qfx,.csv,.txt,.pdf" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pick(f); e.target.value = '' }} />
+      {!preview && (
+        <div className="space-y-3">
+          <button className="flex w-full flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-stone-300 p-6 text-center hover:border-brand-400 dark:border-stone-700" onClick={() => input.current?.click()} disabled={!!busy}>
+            {busy ? <Spinner className="size-6" /> : <FileUp className="size-7 text-brand-600" />}
+            <span className="font-medium">{busy || 'Escolher arquivo do banco'}</span>
+            <span className="text-xs text-stone-500">OFX (melhor), CSV ou PDF do extrato / fatura</span>
+          </button>
+          <p className="text-xs text-stone-500">No app ou site do banco, procure "Exportar extrato" → <b>OFX</b> (às vezes chamado de "Money" ou "Quicken"). Se o banco só der PDF, a IA lê o PDF.</p>
+        </div>
+      )}
+      {preview && (
+        <div className="space-y-3">
+          <p className="text-sm"><b>{preview.lines.length}</b> lançamento(s) em <b>{preview.file}</b>{preview.bank ? ` · ${preview.bank}` : ''}. Soma: <b className={total < 0 ? 'text-red-600' : 'text-emerald-600'}>{money(total)}</b></p>
+          <ul className="max-h-72 divide-y divide-stone-100 overflow-y-auto rounded-xl border border-stone-200 text-sm dark:divide-stone-800 dark:border-stone-800">
+            {preview.lines.map((l) => (
+              <li key={l.fitid} className="flex items-center gap-2 px-3 py-1.5">
+                <span className="w-20 shrink-0 tabular-nums text-stone-500">{br(l.posted_on)}</span>
+                <span className="min-w-0 flex-1 truncate">{l.description}</span>
+                <span className={`shrink-0 tabular-nums ${l.amount_cents < 0 ? 'text-red-600' : 'text-emerald-600'}`}>{money(l.amount_cents)}</span>
+              </li>
+            ))}
+          </ul>
+          {preview.source === 'pdf' && <p className="text-xs text-amber-700 dark:text-amber-300">Lido por IA: confira se as datas e valores batem com o PDF.</p>}
+          <div className="flex gap-2"><button className="btn-ghost" onClick={() => setPreview(null)}>Trocar arquivo</button><button className="btn-primary ml-auto" disabled={!!busy || !preview.lines.length} onClick={() => void save()}>{busy ? <Spinner /> : <Check className="size-4" />} Importar</button></div>
+        </div>
+      )}
+      {error && <div className="mt-3"><Alert>{error}</Alert></div>}
+    </Modal>
+  )
+}
+
+// ------------------------------------------------------------------ linha pendente
+function LineRow({ l, rule, onDone }: { l: StatementLine; rule: Rule | undefined; onDone: () => void }) {
+  const { categories, assets, projects, debts, reload } = useFin()
+  const kind = l.amount_cents < 0 ? 'despesa' : 'receita'
+  const [c, setC] = useState<Choice>({
+    category_id: rule?.category_id ?? '', description: rule?.description ?? '', asset_id: rule?.asset_id ?? '', asset_entry_kind: rule?.asset_entry_kind ?? '',
+    project_id: rule?.project_id ?? '', debt_id: rule?.debt_id ?? '', learn: true,
+  })
+  const [more, setMore] = useState(Boolean(rule?.asset_id || rule?.project_id || rule?.debt_id))
+  const [newCat, setNewCat] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const cats = categories.filter((x) => !x.archived && (x.kind === kind || x.kind === 'transferencia'))
+
+  async function addCategory() {
+    if (!newCat?.trim()) return
+    const { data, error } = await supabase.from('fin_categories').insert({ name: newCat.trim(), kind }).select('id').single()
+    if (error) return setError(errorMessage(error))
+    await reload(); setC((x) => ({ ...x, category_id: data.id })); setNewCat(null)
+  }
+  async function reconcile() {
+    if (!c.category_id) return setError('Escolha a categoria.')
+    setBusy(true); setError('')
+    const { error } = await supabase.rpc('fin_reconcile', {
+      _line: l.id, _category: c.category_id, _description: c.description || null, _asset: c.asset_id || null,
+      _asset_entry_kind: c.asset_id ? (c.asset_entry_kind || null) : null, _project: c.project_id || null, _debt: c.debt_id || null, _learn: c.learn,
+    })
+    setBusy(false)
+    if (error) return setError(errorMessage(error))
+    onDone()
+  }
+  async function ignore() { await supabase.from('fin_statement_lines').update({ status: 'ignorado' }).eq('id', l.id); onDone() }
+
+  return (
+    <li className="rounded-2xl border border-stone-200 bg-white p-3 dark:border-stone-800 dark:bg-stone-900">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="w-20 shrink-0 text-sm tabular-nums text-stone-500">{br(l.posted_on)}</span>
+        <span className="min-w-0 flex-1 text-sm">{l.description}</span>
+        <span className={`font-display text-lg font-semibold tabular-nums ${l.amount_cents < 0 ? 'text-red-600' : 'text-emerald-600'}`}>{money(l.amount_cents)}</span>
+      </div>
+      {rule && <div className="mt-1 flex items-center gap-1 text-xs text-violet-700 dark:text-violet-300"><Sparkles className="size-3.5" /> Sugestão aprendida de um lançamento parecido</div>}
+      <div className="mt-2 grid gap-2 sm:grid-cols-2">
+        {newCat === null ? (
+          <select className="input !py-1.5" value={c.category_id} onChange={(e) => e.target.value === '__new' ? setNewCat('') : setC({ ...c, category_id: e.target.value })}>
+            <option value="">Categoria…</option>
+            <optgroup label={kind === 'despesa' ? 'Despesas' : 'Receitas'}>{cats.filter((x) => x.kind === kind).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>
+            <optgroup label="Transferências (não contam como gasto/receita)">{cats.filter((x) => x.kind === 'transferencia').map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>
+            <option value="__new">+ Nova categoria…</option>
+          </select>
+        ) : (
+          <div className="flex gap-1"><input autoFocus className="input !py-1.5" placeholder={`Nova categoria de ${kind}`} value={newCat} onChange={(e) => setNewCat(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void addCategory()} /><button className="btn-primary !px-2.5" onClick={() => void addCategory()}><Check className="size-4" /></button><button className="btn-ghost !px-2" onClick={() => setNewCat(null)}>✕</button></div>
+        )}
+        <input className="input !py-1.5" placeholder="Descrição (opcional, ex.: Mercado)" value={c.description} onChange={(e) => setC({ ...c, description: e.target.value })} />
+      </div>
+      {more ? (
+        <div className="mt-2 grid gap-2 sm:grid-cols-3">
+          <select className="input !py-1.5" value={c.asset_id} onChange={(e) => setC({ ...c, asset_id: e.target.value })}><option value="">Bem do patrimônio…</option>{assets.filter((a) => a.status === 'ativo').map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+          {c.asset_id ? (
+            <select className="input !py-1.5" value={c.asset_entry_kind} onChange={(e) => setC({ ...c, asset_entry_kind: e.target.value })}>
+              <option value="">{kind === 'despesa' ? 'Compra / aporte' : 'Rendimento / receita'} (padrão)</option>
+              {(['compra', 'venda', 'rendimento', 'despesa'] as const).map((k) => <option key={k} value={k}>{ENTRY_KINDS[k]}</option>)}
+            </select>
+          ) : <select className="input !py-1.5" value={c.project_id} onChange={(e) => setC({ ...c, project_id: e.target.value })}><option value="">Projeto…</option>{projects.filter((p) => p.status === 'ativo').map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
+          {kind === 'despesa' && <select className="input !py-1.5" value={c.debt_id} onChange={(e) => setC({ ...c, debt_id: e.target.value })}><option value="">Parcela de dívida…</option>{debts.filter((d) => d.status === 'ativa').map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>}
+        </div>
+      ) : <button className="mt-2 flex items-center gap-1 text-xs text-brand-700 underline dark:text-brand-300" onClick={() => setMore(true)}><Link2 className="size-3.5" /> Ligar a um bem, projeto ou dívida</button>}
+      {error && <div className="mt-2"><Alert>{error}</Alert></div>}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <label className="flex items-center gap-1.5 text-xs text-stone-600 dark:text-stone-400"><input type="checkbox" checked={c.learn} onChange={(e) => setC({ ...c, learn: e.target.checked })} /> Lembrar para os próximos parecidos</label>
+        <button className="btn-ghost ml-auto !px-2.5 !py-1 text-xs" onClick={() => void ignore()}><EyeOff className="size-3.5" /> Ignorar</button>
+        <button className="btn-primary !px-3 !py-1.5" disabled={busy} onClick={() => void reconcile()}>{busy ? <Spinner /> : <Check className="size-4" />} Conciliar</button>
+      </div>
+    </li>
+  )
+}
+
+// ------------------------------------------------------------------ tela
+export function ReconcileTab() {
+  const { accounts, readOnly, owner } = useFin()
+  const active = accounts.filter((a) => !a.archived)
+  const [account, setAccount] = useState<string>('')
+  const [view, setView] = useState<'pendente' | 'conciliado' | 'ignorado'>('pendente')
+  const [lines, setLines] = useState<StatementLine[] | null>(null)
+  const [rules, setRules] = useState<Rule[]>([])
+  const [importing, setImporting] = useState(false)
+  const [msg, setMsg] = useState('')
+  const [bulk, setBulk] = useState(false)
+  useEffect(() => { if (!account && active[0]) setAccount(active[0].id) }, [active, account])
+
+  const load = useCallback(async () => {
+    if (!account) return setLines([])
+    const [l, r] = await Promise.all([
+      supabase.from('fin_statement_lines').select('*').eq('account_id', account).eq('status', view).order('posted_on', { ascending: view === 'pendente' }).limit(500),
+      supabase.from('fin_rules').select('*').eq('owner_id', owner),
+    ])
+    setLines((l.data ?? []) as StatementLine[]); setRules((r.data ?? []) as Rule[])
+  }, [account, view, owner])
+  useEffect(() => { setLines(null); void load() }, [load])
+
+  const ruleFor = useMemo(() => {
+    const m = new Map(rules.map((r) => [`${r.pattern}|${r.kind}`, r]))
+    return (l: StatementLine) => m.get(`${finNorm(l.description)}|${l.amount_cents < 0 ? 'despesa' : 'receita'}`)
+  }, [rules])
+  const suggested = (lines ?? []).filter((l) => view === 'pendente' && ruleFor(l)?.category_id)
+
+  async function acceptAll() {
+    setBulk(true)
+    for (const l of suggested) {
+      const r = ruleFor(l)!
+      await supabase.rpc('fin_reconcile', { _line: l.id, _category: r.category_id, _description: r.description, _asset: r.asset_id, _asset_entry_kind: r.asset_entry_kind, _project: r.project_id, _debt: r.debt_id, _learn: true })
+    }
+    setBulk(false); void load()
+  }
+  async function undo(l: StatementLine) { await supabase.rpc('fin_unreconcile', { _line: l.id }); void load() }
+  async function restore(l: StatementLine) { await supabase.from('fin_statement_lines').update({ status: 'pendente' }).eq('id', l.id); void load() }
+
+  if (!active.length) return <EmptyState icon={FileUp} title="Cadastre uma conta primeiro">Em <b>Contas e categorias</b>, cadastre a conta do banco ou o cartão que você vai conciliar.</EmptyState>
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <select className="input max-w-xs" value={account} onChange={(e) => setAccount(e.target.value)}>{active.map((a) => <option key={a.id} value={a.id}>{a.name}{a.bank ? ` · ${a.bank}` : ''}</option>)}</select>
+        {!readOnly && <button className="btn-primary" onClick={() => setImporting(true)}><FileUp className="size-4" /> Importar extrato</button>}
+      </div>
+      {msg && <Alert kind="success">{msg}</Alert>}
+      <div className="flex gap-1 rounded-xl bg-stone-100 p-1 text-sm dark:bg-stone-800">
+        {(['pendente', 'conciliado', 'ignorado'] as const).map((v) => <button key={v} onClick={() => setView(v)} className={`flex-1 rounded-lg py-1.5 font-medium ${view === v ? 'bg-white shadow-sm dark:bg-stone-900' : 'text-stone-500'}`}>{v === 'pendente' ? 'A conciliar' : v === 'conciliado' ? 'Conciliados' : 'Ignorados'}</button>)}
+      </div>
+      {view === 'pendente' && suggested.length > 1 && !readOnly && (
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-violet-50 p-3 text-sm dark:bg-violet-950/30">
+          <Sparkles className="size-4 text-violet-600" /><span className="flex-1"><b>{suggested.length}</b> lançamento(s) com sugestão aprendida.</span>
+          <button className="btn-primary !px-3 !py-1.5" disabled={bulk} onClick={() => void acceptAll()}>{bulk ? <Spinner /> : <CheckCheck className="size-4" />} Aceitar todas</button>
+        </div>
+      )}
+      {lines === null ? <Spinner className="size-6" /> : lines.length === 0 ? (
+        <p className="text-sm text-stone-500">{view === 'pendente' ? 'Nada a conciliar nesta conta. Importe um extrato para começar.' : 'Nada aqui.'}</p>
+      ) : view === 'pendente' && !readOnly ? (
+        <ul className="space-y-2">{lines.map((l) => <LineRow key={l.id + (ruleFor(l)?.id ?? '')} l={l} rule={ruleFor(l)} onDone={() => void load()} />)}</ul>
+      ) : (
+        <ul className="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white text-sm dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900">
+          {lines.map((l) => (
+            <li key={l.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
+              <span className="w-20 tabular-nums text-stone-500">{br(l.posted_on)}</span>
+              <span className="min-w-0 flex-1 truncate">{l.description}</span>
+              <span className={`tabular-nums ${l.amount_cents < 0 ? 'text-red-600' : 'text-emerald-600'}`}>{money(l.amount_cents)}</span>
+              {!readOnly && view === 'conciliado' && <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => void undo(l)}><Undo2 className="size-3.5" /> Desfazer</button>}
+              {!readOnly && view === 'ignorado' && <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => void restore(l)}><RotateCcw className="size-3.5" /> Voltar</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {rules.length > 0 && view === 'pendente' && <p className="text-xs text-stone-500">{rules.length} regra(s) aprendida(s). Veja e edite em <b>Contas e categorias</b>.</p>}
+      {importing && <ImportDialog accountId={account} onClose={() => setImporting(false)} onDone={(m) => { setImporting(false); setMsg(m); setView('pendente'); void load() }} />}
+    </div>
+  )
+}
+

@@ -1,0 +1,46 @@
+import { X } from 'lucide-react'
+import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
+import { supabase } from '../../lib/supabase'
+import type { Account, Asset, AssetEntry, Category, Debt, DebtPayment, Project } from './lib'
+
+/** Cadastros de Finanças carregados uma vez e compartilhados pelas abas. */
+export interface FinData {
+  owner: string; readOnly: boolean
+  accounts: Account[]; categories: Category[]; projects: Project[]; assets: Asset[]; entries: AssetEntry[]; debts: Debt[]; payments: DebtPayment[]
+  loaded: boolean; reload: () => Promise<void>
+}
+const Ctx = createContext<FinData | null>(null)
+export const useFin = () => useContext(Ctx)!
+
+export function FinProvider({ owner, readOnly, children }: { owner: string; readOnly: boolean; children: ReactNode }) {
+  const [s, setS] = useState<Omit<FinData, 'owner' | 'readOnly' | 'reload'>>({ accounts: [], categories: [], projects: [], assets: [], entries: [], debts: [], payments: [], loaded: false })
+  const reload = useCallback(async () => {
+    if (!readOnly) await supabase.rpc('fin_seed_categories')
+    const q = <T,>(t: string, order = 'created_at') => supabase.from(t).select('*').eq('owner_id', owner).order(order).then(({ data }) => (data ?? []) as T[])
+    const [accounts, categories, projects, assets, entries, debts, payments] = await Promise.all([
+      q<Account>('fin_accounts'), q<Category>('fin_categories', 'name'), q<Project>('fin_projects'), q<Asset>('fin_assets', 'name'),
+      q<AssetEntry>('fin_asset_entries', 'entry_on'), q<Debt>('fin_debts'), q<DebtPayment>('fin_debt_payments', 'paid_on'),
+    ])
+    setS({ accounts, categories, projects, assets, entries, debts, payments, loaded: true })
+  }, [owner, readOnly])
+  useEffect(() => { void reload() }, [reload])
+  return <Ctx.Provider value={{ ...s, owner, readOnly, reload }}>{children}</Ctx.Provider>
+}
+
+/** Janela simples (fundo escuro, rola no celular). */
+export function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose}>
+      <div onClick={(e) => e.stopPropagation()} className={`max-h-[92dvh] w-full ${wide ? 'max-w-3xl' : 'max-w-lg'} overflow-y-auto rounded-t-3xl bg-white p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:rounded-3xl dark:bg-stone-900`}>
+        <div className="mb-3 flex items-center justify-between gap-2">
+          <h2 className="font-display text-xl font-semibold">{title}</h2>
+          <button type="button" className="btn-ghost !p-2" onClick={onClose} aria-label="Fechar"><X className="size-5" /></button>
+        </div>
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/** Mesma regra do banco (public.fin_norm): minúsculas, sem acento, sem números e pontuação. */
+export const finNorm = (t: string) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z ]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)

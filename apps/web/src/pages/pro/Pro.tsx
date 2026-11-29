@@ -13,6 +13,7 @@ import { ModulePage } from '../../modules/ModulePage'
 import { NutritionPage } from '../../modules/nutrition/NutritionPage'
 import { HealthPage } from '../../modules/health/HealthPage'
 import { CyclePage } from '../../modules/cycle/CyclePage'
+import { FinancePage } from '../../modules/finance/FinancePage'
 import { TodayAppointments } from './ProAgenda'
 import { ProntuarioPanel } from './Prontuario'
 import { ProAccessRequest } from '../../components/AccessRequests'
@@ -393,7 +394,8 @@ export function ProClientDetailPage() {
           {tab === 'exercicios' && allowed.some((m) => m.key === tab) && <ExercisePage key={tab} ownerId={clientId} embedded />}
           {tab === 'psicanalise' && allowed.some((m) => m.key === tab) && <PsychPage key={tab} ownerId={clientId} embedded />}
           {tab === 'ciclo' && allowed.some((m) => m.key === tab) && <CyclePage key={tab} ownerId={clientId} embedded />}
-          {tab && tab !== 'nutricao' && tab !== 'saude' && tab !== 'exercicios' && tab !== 'psicanalise' && tab !== 'ciclo' && MODULES[tab] && allowed.some((m) => m.key === tab) && <ModulePage key={tab} config={MODULES[tab]} ownerId={clientId} embedded />}
+          {tab === 'financas' && allowed.some((m) => m.key === tab) && <FinancePage key={tab} ownerId={clientId} embedded />}
+          {tab && tab !== 'nutricao' && tab !== 'saude' && tab !== 'exercicios' && tab !== 'psicanalise' && tab !== 'ciclo' && tab !== 'financas' && MODULES[tab] && allowed.some((m) => m.key === tab) && <ModulePage key={tab} config={MODULES[tab]} ownerId={clientId} embedded />}
           <p className="mt-6 text-xs text-stone-500">Seu acesso termina na hora em que o cliente revogar a autorização.</p>
         </>
       )}
