@@ -1,10 +1,10 @@
-import { AlertTriangle, ArrowRightLeft, Check, CheckCheck, EyeOff, FileText, FileUp, Landmark, Link2, RotateCcw, Sparkles, Undo2 } from 'lucide-react'
+import { AlertTriangle, ArrowRightLeft, Plus, Scissors, Trash2, Check, CheckCheck, EyeOff, FileText, FileUp, Landmark, Link2, RotateCcw, Sparkles, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, EmptyState, Spinner } from '../../components/ui'
 import { errorMessage, supabase } from '../../lib/supabase'
 import { money } from '../config'
 import { finNorm, Modal, useFin } from './data'
-import { br, decodeFile, ENTRY_KINDS, parseCSV, parseOFX, withFitids, type Parsed, type Rule, type StatementLine } from './lib'
+import { br, centsToInput, decodeFile, ENTRY_KINDS, parseMoney, parseCSV, parseOFX, withFitids, type Parsed, type Rule, type StatementLine } from './lib'
 
 /** Consulta ou pacote ainda não pago (profissional). */
 export interface Receivable { kind: 'consulta' | 'pacote'; id: string; label: string; date: string; amount_cents: number }
@@ -155,6 +155,88 @@ function ReceivableBox({ l, receivables, onDone }: { l: StatementLine; receivabl
   )
 }
 
+// ------------------------------------------------------------------ dividir uma linha em várias partes
+interface Part { amount: string; category_id: string; description: string; link: string; debt_part: 'capital' | 'juros' }
+
+function SplitEditor({ l, start, onCancel, onDone }: { l: StatementLine; start: Partial<Choice>; onCancel: () => void; onDone: () => void }) {
+  const { categories, assets, projects, debts } = useFin()
+  const kind = l.amount_cents < 0 ? 'despesa' : 'receita'
+  const total = Math.abs(l.amount_cents)
+  const cats = categories.filter((x) => !x.archived && (x.kind === kind || x.kind === 'transferencia'))
+  const debtLink = start.debt_id ? `d:${start.debt_id}` : ''
+  const [parts, setParts] = useState<Part[]>(debtLink
+    ? [{ amount: centsToInput(total), category_id: start.category_id ?? '', description: 'Capital (amortização)', link: debtLink, debt_part: 'capital' },
+       { amount: '', category_id: '', description: 'Juros', link: debtLink, debt_part: 'juros' }]
+    : [{ amount: centsToInput(total), category_id: start.category_id ?? '', description: start.description ?? '', link: '', debt_part: 'capital' },
+       { amount: '', category_id: '', description: '', link: '', debt_part: 'capital' }])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const sum = parts.reduce((s, p) => s + (parseMoney(p.amount) ?? 0), 0)
+  const rest = total - sum
+  const upd = (i: number, patch: Partial<Part>) => setParts(parts.map((p, j) => (j === i ? { ...p, ...patch } : p)))
+  // Ao digitar o valor de uma parte, a primeira se ajusta para fechar a soma.
+  const setAmount = (i: number, v: string) => {
+    const next = parts.map((p, j) => (j === i ? { ...p, amount: v } : p))
+    if (i > 0) {
+      const others = next.slice(1).reduce((s, p) => s + (parseMoney(p.amount) ?? 0), 0)
+      if (others <= total) next[0] = { ...next[0], amount: centsToInput(total - others) }
+    }
+    setParts(next)
+  }
+  async function save() {
+    setError('')
+    if (rest !== 0) return setError(`A soma das partes precisa dar ${money(total)} (faltam ${money(rest)}).`)
+    if (parts.some((p) => !p.category_id)) return setError('Escolha a categoria de cada parte.')
+    setBusy(true)
+    const body = parts.map((p) => ({
+      amount_cents: parseMoney(p.amount), category_id: p.category_id, description: p.description.trim() || null,
+      debt_id: p.link.startsWith('d:') ? p.link.slice(2) : null, debt_part: p.debt_part,
+      asset_id: p.link.startsWith('a:') ? p.link.slice(2) : null, project_id: p.link.startsWith('p:') ? p.link.slice(2) : null,
+    }))
+    const { error } = await supabase.rpc('fin_reconcile_split', { _line: l.id, _parts: body })
+    setBusy(false)
+    if (error) return setError(errorMessage(error))
+    onDone()
+  }
+  return (
+    <div className="mt-2 space-y-2 rounded-xl border border-brand-200 bg-brand-50/50 p-2.5 dark:border-brand-900 dark:bg-brand-900/20">
+      <div className="text-xs font-medium text-brand-800 dark:text-brand-300">Dividir {money(total)} em partes (ex.: capital + juros)</div>
+      {parts.map((p, i) => (
+        <div key={i} className="space-y-1.5 rounded-lg bg-white p-2 dark:bg-stone-900">
+          <div className="flex gap-1.5">
+            <input inputMode="decimal" className="input !w-28 !py-1.5 tabular-nums" placeholder="Valor R$" value={p.amount} onChange={(e) => setAmount(i, e.target.value)} />
+            <select className="input !py-1.5" value={p.category_id} onChange={(e) => upd(i, { category_id: e.target.value })}>
+              <option value="">Categoria…</option>
+              {cats.map((x) => <option key={x.id} value={x.id}>{x.kind === 'transferencia' ? '↔ ' : ''}{x.name}</option>)}
+            </select>
+            {parts.length > 2 && <button className="btn-ghost !p-1.5" onClick={() => setParts(parts.filter((_, j) => j !== i))} aria-label="Tirar parte"><Trash2 className="size-4" /></button>}
+          </div>
+          <input className="input !py-1.5" placeholder="Descrição (ex.: Juros)" value={p.description} onChange={(e) => upd(i, { description: e.target.value })} />
+          <div className="flex gap-1.5">
+            <select className="input !py-1.5" value={p.link} onChange={(e) => upd(i, { link: e.target.value })}>
+              <option value="">Ligar a (opcional)…</option>
+              {kind === 'despesa' && debts.filter((d) => d.status === 'ativa').length > 0 && <optgroup label="Dívidas">{debts.filter((d) => d.status === 'ativa').map((d) => <option key={d.id} value={`d:${d.id}`}>{d.name}</option>)}</optgroup>}
+              {assets.filter((a) => a.status === 'ativo').length > 0 && <optgroup label="Bens">{assets.filter((a) => a.status === 'ativo').map((a) => <option key={a.id} value={`a:${a.id}`}>{a.name}</option>)}</optgroup>}
+              {projects.filter((x) => x.status === 'ativo').length > 0 && <optgroup label="Projetos">{projects.filter((x) => x.status === 'ativo').map((x) => <option key={x.id} value={`p:${x.id}`}>{x.name}</option>)}</optgroup>}
+            </select>
+            {p.link.startsWith('d:') && (
+              <select className="input !w-auto !py-1.5" value={p.debt_part} onChange={(e) => upd(i, { debt_part: e.target.value as Part['debt_part'] })}>
+                <option value="capital">Capital (abate a dívida)</option><option value="juros">Juros / encargos</option>
+              </select>
+            )}
+          </div>
+        </div>
+      ))}
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => setParts([...parts, { amount: '', category_id: '', description: '', link: '', debt_part: 'capital' }])}><Plus className="size-3.5" /> Parte</button>
+        <span className={rest === 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-300'}>{rest === 0 ? '✓ soma confere' : rest > 0 ? `faltam ${money(rest)}` : `passou ${money(-rest)}`}</span>
+      </div>
+      {error && <Alert>{error}</Alert>}
+      <div className="flex gap-2"><button className="btn-ghost !py-1.5" onClick={onCancel}>Cancelar</button><button className="btn-primary ml-auto !py-1.5" disabled={busy} onClick={() => void save()}>{busy ? <Spinner /> : <Check className="size-4" />} Conciliar dividido</button></div>
+    </div>
+  )
+}
+
 function LineRow({ l, rule, receivables, onDone, onDraft }: { l: StatementLine; rule: Rule | undefined; receivables: Receivable[]; onDone: () => void; onDraft: (id: string, c: Choice) => void }) {
   const { categories, assets, projects, debts, payers, reload } = useFin()
   const kind = l.amount_cents < 0 ? 'despesa' : 'receita'
@@ -181,6 +263,7 @@ function LineRow({ l, rule, receivables, onDone, onDraft }: { l: StatementLine; 
   const [more, setMore] = useState(Boolean(rule?.asset_id || rule?.project_id || rule?.debt_id))
   const [newCat, setNewCat] = useState<string | null>(null)
   const [newPayer, setNewPayer] = useState<string | null>(null)
+  const [split, setSplit] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const cats = categories.filter((x) => !x.archived && (x.kind === kind || x.kind === 'transferencia'))
@@ -254,9 +337,11 @@ function LineRow({ l, rule, receivables, onDone, onDraft }: { l: StatementLine; 
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1.5 text-xs text-stone-600 dark:text-stone-400"><input type="checkbox" checked={c.learn} onChange={(e) => setC({ ...c, learn: e.target.checked })} /> Lembrar para os próximos parecidos</label>
         {saved && <span className="text-[11px] text-stone-400">{saved === 'salvando' ? 'salvando…' : '✓ escolha salva'}</span>}
-        <button className="btn-ghost ml-auto !px-2.5 !py-1 text-xs" onClick={() => void ignore()}><EyeOff className="size-3.5" /> Ignorar</button>
-        <button className="btn-primary !px-3 !py-1.5" disabled={busy} onClick={() => void reconcile()}>{busy ? <Spinner /> : <Check className="size-4" />} Conciliar</button>
+        <button className="btn-ghost ml-auto !px-2.5 !py-1 text-xs" onClick={() => setSplit(!split)}><Scissors className="size-3.5" /> Dividir</button>
+        <button className="btn-ghost !px-2.5 !py-1 text-xs" onClick={() => void ignore()}><EyeOff className="size-3.5" /> Ignorar</button>
+        {!split && <button className="btn-primary !px-3 !py-1.5" disabled={busy} onClick={() => void reconcile()}>{busy ? <Spinner /> : <Check className="size-4" />} Conciliar</button>}
       </div>
+      {split && <SplitEditor l={l} start={c} onCancel={() => setSplit(false)} onDone={onDone} />}
     </li>
   )
 }

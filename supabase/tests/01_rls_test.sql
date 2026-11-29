@@ -948,4 +948,26 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
 select test.fails($$select public.fin_move_import('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000e1')$$, 'Ninguém move o extrato de outra pessoa');
 rollback;
 
+-- Dividir lançamento: parcela = capital + juros; desfazer remove as duas partes.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select public.fin_seed_categories();
+insert into public.fin_accounts (id, name) values ('00000000-0000-0000-0000-0000000000d1', 'Conta');
+insert into public.fin_debts (id, name, principal_cents) values ('00000000-0000-0000-0000-0000000000d2', 'Financiamento', 1000000);
+insert into public.fin_statement_lines (id, account_id, posted_on, amount_cents, description, fitid) values
+  ('00000000-0000-0000-0000-0000000000d3', '00000000-0000-0000-0000-0000000000d1', '2026-02-10', -150000, 'DEB PARCELA FINANC', 'p1');
+select test.fails($$select public.fin_reconcile_split('00000000-0000-0000-0000-0000000000d3', jsonb_build_array(
+  jsonb_build_object('category_id', (select id from public.fin_categories where kind = 'despesa' limit 1), 'amount_cents', 100000),
+  jsonb_build_object('category_id', (select id from public.fin_categories where kind = 'despesa' limit 1), 'amount_cents', 40000)))$$, 'Partes precisam somar o valor do extrato');
+select test.ok(public.fin_reconcile_split('00000000-0000-0000-0000-0000000000d3', jsonb_build_array(
+  jsonb_build_object('category_id', (select id from public.fin_categories where kind = 'despesa' limit 1), 'amount_cents', 120000, 'description', 'Capital', 'debt_id', '00000000-0000-0000-0000-0000000000d2', 'debt_part', 'capital'),
+  jsonb_build_object('category_id', (select id from public.fin_categories where kind = 'despesa' limit 1), 'amount_cents', 30000, 'description', 'Juros', 'debt_id', '00000000-0000-0000-0000-0000000000d2', 'debt_part', 'juros'))) = 2, 'Divide a parcela em capital e juros');
+select test.ok((select sum(principal_cents) from public.fin_debt_payments where debt_id = '00000000-0000-0000-0000-0000000000d2') = 120000, 'Só o capital abate a dívida');
+select test.ok((select sum(interest_cents) from public.fin_debt_payments where debt_id = '00000000-0000-0000-0000-0000000000d2') = 30000, 'Juros ficam registrados à parte');
+select public.fin_unreconcile('00000000-0000-0000-0000-0000000000d3');
+select test.ok((select count(*) from public.finance_transactions where statement_line_id = '00000000-0000-0000-0000-0000000000d3') = 0, 'Desfazer remove todas as partes');
+select test.ok((select status from public.fin_statement_lines where id = '00000000-0000-0000-0000-0000000000d3') = 'pendente', 'Linha volta para a conciliar');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'
