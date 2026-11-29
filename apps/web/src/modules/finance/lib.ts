@@ -1,6 +1,9 @@
 // Finanças: tipos, leitura de extratos (OFX/CSV) e cálculo de custo/lucro do patrimônio.
 export interface Account { id: string; owner_id: string; name: string; kind: string; bank: string | null; bank_code: string | null; account_ref: string | null; opening_balance_cents: number; opening_on: string | null; archived: boolean; irpf_year: number | null; irpf_value_prev_cents: number | null; irpf_value_cents: number | null; irpf_code: string | null; notes: string | null }
 export interface Category { id: string; name: string; kind: 'despesa' | 'receita' | 'transferencia'; color: string | null; archived: boolean; affects_balance: boolean }
+export type PayerKind = 'empregador' | 'cliente' | 'inquilino' | 'fonte_pagadora' | 'outro'
+export const PAYER_KINDS: Record<PayerKind, string> = { empregador: 'Empregador', cliente: 'Cliente', inquilino: 'Inquilino', fonte_pagadora: 'Fonte pagadora', outro: 'Outro' }
+export interface Payer { id: string; name: string; kind: PayerKind; document: string | null; notes: string | null; archived: boolean }
 export interface Project { id: string; name: string; description: string | null; budget_cents: number | null; started_on: string | null; status: string }
 export interface Asset {
   id: string; name: string; kind: string; subtype: string | null; ticker: string | null; project_id: string | null; acquired_on: string | null
@@ -18,10 +21,10 @@ export interface DebtPayment { id: string; debt_id: string; paid_on: string; amo
 export interface Tx {
   id: string; kind: 'despesa' | 'receita'; status: string; amount_cents: number; occurred_on: string; due_on: string | null; description: string
   category: string | null; category_id: string | null; account_id: string | null; asset_id: string | null; project_id: string | null; debt_id: string | null
-  reconciled: boolean; auto_reconciled: boolean; payment_method: string | null; notes: string | null
+  payer_id: string | null; reconciled: boolean; auto_reconciled: boolean; payment_method: string | null; notes: string | null
 }
-export interface StatementLine { id: string; account_id: string; posted_on: string; amount_cents: number; description: string; fitid: string; status: 'pendente' | 'conciliado' | 'ignorado'; transaction_id: string | null; draft: Partial<{ category_id: string; description: string; asset_id: string; asset_entry_kind: string; project_id: string; debt_id: string; learn: boolean }> | null }
-export interface Rule { id: string; pattern: string; kind: 'despesa' | 'receita'; category_id: string | null; description: string | null; asset_id: string | null; asset_entry_kind: string | null; project_id: string | null; debt_id: string | null; auto: boolean; hits: number }
+export interface StatementLine { id: string; account_id: string; posted_on: string; amount_cents: number; description: string; fitid: string; status: 'pendente' | 'conciliado' | 'ignorado'; transaction_id: string | null; draft: Partial<{ category_id: string; description: string; asset_id: string; asset_entry_kind: string; project_id: string; debt_id: string; payer_id: string; learn: boolean }> | null }
+export interface Rule { id: string; pattern: string; kind: 'despesa' | 'receita'; category_id: string | null; description: string | null; asset_id: string | null; asset_entry_kind: string | null; project_id: string | null; debt_id: string | null; payer_id: string | null; auto: boolean; hits: number }
 
 export const ACCOUNT_KINDS: Record<string, string> = { corrente: 'Conta corrente', poupanca: 'Poupança', cartao: 'Cartão de crédito', investimento: 'Conta investimento', carteira: 'Dinheiro / carteira', outro: 'Outra' }
 

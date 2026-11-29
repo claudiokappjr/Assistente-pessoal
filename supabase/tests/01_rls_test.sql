@@ -908,4 +908,25 @@ select test.ok((select bool_and(not c.affects_balance) from public.finance_trans
 select test.ok((select status from public.fin_statement_lines where fitid = 'rf3') = 'pendente', 'Rendimento continua para você classificar');
 rollback;
 
+-- Pagadores: recebimento ligado ao empregador; regra aprendida repete o pagador.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select public.fin_seed_categories();
+insert into public.fin_payers (id, name, kind) values ('00000000-0000-0000-0000-0000000000fa', 'Empresa Alfa', 'empregador');
+insert into public.fin_accounts (id, name) values ('00000000-0000-0000-0000-0000000000fb', 'C');
+insert into public.fin_statement_lines (id, account_id, posted_on, amount_cents, description, fitid) values
+  ('00000000-0000-0000-0000-0000000000fc', '00000000-0000-0000-0000-0000000000fb', '2026-10-05', 800000, 'CRED SALARIO EMPRESA ALFA', 's1'),
+  ('00000000-0000-0000-0000-0000000000fd', '00000000-0000-0000-0000-0000000000fb', '2026-11-05', 800000, 'CRED SALARIO EMPRESA ALFA', 's2');
+select public.fin_reconcile('00000000-0000-0000-0000-0000000000fc', (select id from public.fin_categories where name = 'Salário'));
+update public.finance_transactions set payer_id = '00000000-0000-0000-0000-0000000000fa'
+ where id = (select transaction_id from public.fin_statement_lines where id = '00000000-0000-0000-0000-0000000000fc');
+update public.fin_rules set payer_id = '00000000-0000-0000-0000-0000000000fa' where pattern = public.fin_norm('CRED SALARIO EMPRESA ALFA');
+select public.fin_auto_reconcile('00000000-0000-0000-0000-0000000000fb');
+select test.ok((select count(*) from public.finance_transactions where payer_id = '00000000-0000-0000-0000-0000000000fa') = 2, 'Salário do mês seguinte já vem com o empregador');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select test.ok((select count(*) from public.fin_payers) = 0, 'Ninguém vê os pagadores de outra pessoa');
+select test.fails($$insert into public.finance_transactions (kind, amount_cents, description, payer_id) values ('receita', 1, 'x', '00000000-0000-0000-0000-0000000000fa')$$, 'Não liga a pagador de outra pessoa');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

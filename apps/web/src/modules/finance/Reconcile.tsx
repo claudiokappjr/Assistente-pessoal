@@ -1,4 +1,4 @@
-import { Check, CheckCheck, EyeOff, FileUp, Link2, RotateCcw, Sparkles, Undo2 } from 'lucide-react'
+import { AlertTriangle, Check, CheckCheck, EyeOff, FileUp, Landmark, Link2, RotateCcw, Sparkles, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, EmptyState, Spinner } from '../../components/ui'
 import { errorMessage, supabase } from '../../lib/supabase'
@@ -9,11 +9,29 @@ import { br, decodeFile, ENTRY_KINDS, parseCSV, parseOFX, withFitids, type Parse
 /** Consulta ou pacote ainda não pago (profissional). */
 export interface Receivable { kind: 'consulta' | 'pacote'; id: string; label: string; date: string; amount_cents: number }
 
-interface Choice { category_id: string; description: string; asset_id: string; asset_entry_kind: string; project_id: string; debt_id: string; learn: boolean }
+interface Choice { category_id: string; description: string; asset_id: string; asset_entry_kind: string; project_id: string; debt_id: string; payer_id: string; learn: boolean }
+
+/** Concilia a linha e, se houver, liga o recebimento ao pagador (e ensina a regra a repetir o pagador). */
+async function reconcileLine(l: StatementLine, c: Partial<Choice>) {
+  const { data, error } = await supabase.rpc('fin_reconcile', {
+    _line: l.id, _category: c.category_id, _description: c.description || null, _asset: c.asset_id || null,
+    _asset_entry_kind: c.asset_id ? (c.asset_entry_kind || null) : null, _project: c.project_id || null, _debt: c.debt_id || null, _learn: c.learn ?? true,
+  })
+  if (error) return error
+  if (c.payer_id && l.amount_cents > 0) {
+    if (data) await supabase.from('finance_transactions').update({ payer_id: c.payer_id }).eq('id', data as string)
+    if (c.learn ?? true) await supabase.from('fin_rules').update({ payer_id: c.payer_id }).eq('pattern', finNorm(l.description)).eq('kind', 'receita')
+  }
+  return null
+}
+
+/** Só os números (para comparar agência/conta do arquivo com a cadastrada). */
+const digits = (t: string | null | undefined) => (t ?? '').replace(/\D/g, '')
 
 // ------------------------------------------------------------------ importar extrato
 function ImportDialog({ accountId, onClose, onDone }: { accountId: string; onClose: () => void; onDone: (msg: string) => void }) {
-  const { owner } = useFin()
+  const { owner, accounts } = useFin()
+  const acct = accounts.find((a) => a.id === accountId)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [preview, setPreview] = useState<(Parsed & { source: 'ofx' | 'csv' | 'pdf'; file: string }) | null>(null)
@@ -60,8 +78,16 @@ function ImportDialog({ accountId, onClose, onDone }: { accountId: string; onClo
   }
 
   const total = preview?.lines.reduce((s, l) => s + l.amount_cents, 0) ?? 0
+  // O arquivo parece ser de outra conta? (compara os finais da agência/conta e o banco)
+  const fileRef = digits(preview?.account_ref), accRef = digits(acct?.account_ref)
+  const refMismatch = fileRef.length >= 4 && accRef.length >= 4 && !fileRef.endsWith(accRef.slice(-4)) && !accRef.endsWith(fileRef.slice(-4))
+  const bankMismatch = !!preview?.bank && !!acct?.bank && !finNorm(preview.bank).includes(finNorm(acct.bank).split(' ')[0]) && !finNorm(acct.bank).includes(finNorm(preview.bank).split(' ')[0])
   return (
     <Modal title="Importar extrato" onClose={onClose}>
+      <div className="mb-3 flex items-center gap-2 rounded-xl border-2 border-brand-300 bg-brand-50 px-3 py-2 text-sm dark:border-brand-800 dark:bg-brand-900/30">
+        <Landmark className="size-5 shrink-0 text-brand-700" />
+        <span>Importando para: <b>{acct?.name}</b>{acct?.bank ? ` · ${acct.bank}` : ''}{acct?.account_ref ? ` · ${acct.account_ref}` : ''}</span>
+      </div>
       <input ref={input} type="file" accept=".ofx,.qfx,.csv,.txt,.pdf" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pick(f); e.target.value = '' }} />
       {!preview && (
         <div className="space-y-3">
@@ -85,6 +111,12 @@ function ImportDialog({ accountId, onClose, onDone }: { accountId: string; onClo
               </li>
             ))}
           </ul>
+          {(refMismatch || bankMismatch) && (
+            <div className="flex gap-2 rounded-xl border border-amber-300 bg-amber-50 p-2.5 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              <AlertTriangle className="size-5 shrink-0" />
+              <span>Atenção: este arquivo parece ser de <b>outra conta</b> ({[preview.bank, preview.account_ref].filter(Boolean).join(' · ')}), e você está importando para <b>{acct?.name}</b>. Confira antes de importar; se estiver errado, feche e troque a conta no topo da tela.</span>
+            </div>
+          )}
           {preview.source === 'pdf' && <p className="text-xs text-amber-700 dark:text-amber-300">Lido por IA: confira se as datas e valores batem com o PDF.</p>}
           <div className="flex gap-2"><button className="btn-ghost" onClick={() => setPreview(null)}>Trocar arquivo</button><button className="btn-primary ml-auto" disabled={!!busy || !preview.lines.length} onClick={() => void save()}>{busy ? <Spinner /> : <Check className="size-4" />} Importar</button></div>
         </div>
@@ -124,12 +156,12 @@ function ReceivableBox({ l, receivables, onDone }: { l: StatementLine; receivabl
 }
 
 function LineRow({ l, rule, receivables, onDone, onDraft }: { l: StatementLine; rule: Rule | undefined; receivables: Receivable[]; onDone: () => void; onDraft: (id: string, c: Choice) => void }) {
-  const { categories, assets, projects, debts, reload } = useFin()
+  const { categories, assets, projects, debts, payers, reload } = useFin()
   const kind = l.amount_cents < 0 ? 'despesa' : 'receita'
   const d = l.draft ?? {}
   const [c, setCRaw] = useState<Choice>({
     category_id: d.category_id ?? rule?.category_id ?? '', description: d.description ?? rule?.description ?? '', asset_id: d.asset_id ?? rule?.asset_id ?? '',
-    asset_entry_kind: d.asset_entry_kind ?? rule?.asset_entry_kind ?? '', project_id: d.project_id ?? rule?.project_id ?? '', debt_id: d.debt_id ?? rule?.debt_id ?? '', learn: d.learn ?? true,
+    asset_entry_kind: d.asset_entry_kind ?? rule?.asset_entry_kind ?? '', project_id: d.project_id ?? rule?.project_id ?? '', debt_id: d.debt_id ?? rule?.debt_id ?? '', payer_id: d.payer_id ?? rule?.payer_id ?? '', learn: d.learn ?? true,
   })
   // Cada escolha é salva sozinha (rascunho), para não perder ao sair da tela.
   const [saved, setSaved] = useState<'' | 'salvando' | 'salvo'>('')
@@ -148,6 +180,7 @@ function LineRow({ l, rule, receivables, onDone, onDraft }: { l: StatementLine; 
   useEffect(() => () => window.clearTimeout(timer.current), [])
   const [more, setMore] = useState(Boolean(rule?.asset_id || rule?.project_id || rule?.debt_id))
   const [newCat, setNewCat] = useState<string | null>(null)
+  const [newPayer, setNewPayer] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const cats = categories.filter((x) => !x.archived && (x.kind === kind || x.kind === 'transferencia'))
@@ -158,13 +191,16 @@ function LineRow({ l, rule, receivables, onDone, onDraft }: { l: StatementLine; 
     if (error) return setError(errorMessage(error))
     await reload(); setC({ ...c, category_id: data.id }); setNewCat(null)
   }
+  async function addPayer() {
+    if (!newPayer?.trim()) return
+    const { data, error } = await supabase.from('fin_payers').insert({ name: newPayer.trim(), kind: 'empregador' }).select('id').single()
+    if (error) return setError(errorMessage(error))
+    await reload(); setC({ ...c, payer_id: data.id }); setNewPayer(null)
+  }
   async function reconcile() {
     if (!c.category_id) return setError('Escolha a categoria.')
     setBusy(true); setError('')
-    const { error } = await supabase.rpc('fin_reconcile', {
-      _line: l.id, _category: c.category_id, _description: c.description || null, _asset: c.asset_id || null,
-      _asset_entry_kind: c.asset_id ? (c.asset_entry_kind || null) : null, _project: c.project_id || null, _debt: c.debt_id || null, _learn: c.learn,
-    })
+    const error = await reconcileLine(l, c)
     setBusy(false)
     if (error) return setError(errorMessage(error))
     onDone()
@@ -192,6 +228,15 @@ function LineRow({ l, rule, receivables, onDone, onDraft }: { l: StatementLine; 
           <div className="flex gap-1"><input autoFocus className="input !py-1.5" placeholder={`Nova categoria de ${kind}`} value={newCat} onChange={(e) => setNewCat(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void addCategory()} /><button className="btn-primary !px-2.5" onClick={() => void addCategory()}><Check className="size-4" /></button><button className="btn-ghost !px-2" onClick={() => setNewCat(null)}>✕</button></div>
         )}
         <input className="input !py-1.5" placeholder="Descrição (opcional, ex.: Mercado)" value={c.description} onChange={(e) => setC({ ...c, description: e.target.value })} />
+        {kind === 'receita' && (newPayer === null ? (
+          <select className="input !py-1.5 sm:col-span-2" value={c.payer_id} onChange={(e) => e.target.value === '__new' ? setNewPayer('') : setC({ ...c, payer_id: e.target.value })}>
+            <option value="">Recebido de… (empregador, cliente — opcional)</option>
+            {payers.filter((p) => !p.archived).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            <option value="__new">+ Novo empregador / pagador…</option>
+          </select>
+        ) : (
+          <div className="flex gap-1 sm:col-span-2"><input autoFocus className="input !py-1.5" placeholder="Nome do empregador ou pagador" value={newPayer} onChange={(e) => setNewPayer(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void addPayer()} /><button className="btn-primary !px-2.5" onClick={() => void addPayer()}><Check className="size-4" /></button><button className="btn-ghost !px-2" onClick={() => setNewPayer(null)}>✕</button></div>
+        ))}
       </div>
       {more ? (
         <div className="mt-2 grid gap-2 sm:grid-cols-3">
@@ -218,7 +263,7 @@ function LineRow({ l, rule, receivables, onDone, onDraft }: { l: StatementLine; 
 
 // ------------------------------------------------------------------ tela
 export function ReconcileTab() {
-  const { accounts, readOnly, owner } = useFin()
+  const { accounts, readOnly, owner, balances } = useFin()
   const active = accounts.filter((a) => !a.archived)
   const [account, setAccount] = useState<string>('')
   const [view, setView] = useState<'pendente' | 'conciliado' | 'ignorado'>('pendente')
@@ -264,7 +309,7 @@ export function ReconcileTab() {
     setBulk(true)
     for (const l of suggested) {
       const r = ruleFor(l)!
-      await supabase.rpc('fin_reconcile', { _line: l.id, _category: r.category_id, _description: r.description, _asset: r.asset_id, _asset_entry_kind: r.asset_entry_kind, _project: r.project_id, _debt: r.debt_id, _learn: true })
+      await reconcileLine(l, { category_id: r.category_id ?? '', description: r.description ?? '', asset_id: r.asset_id ?? '', asset_entry_kind: r.asset_entry_kind ?? '', project_id: r.project_id ?? '', debt_id: r.debt_id ?? '', payer_id: r.payer_id ?? '', learn: true })
     }
     setBulk(false); void load()
   }
@@ -275,10 +320,7 @@ export function ReconcileTab() {
     let ok = 0
     for (const l of ready) {
       const c = drafts.get(l.id) ?? (l.draft as Choice)
-      const { error } = await supabase.rpc('fin_reconcile', {
-        _line: l.id, _category: c.category_id, _description: c.description || null, _asset: c.asset_id || null,
-        _asset_entry_kind: c.asset_id ? (c.asset_entry_kind || null) : null, _project: c.project_id || null, _debt: c.debt_id || null, _learn: c.learn ?? true,
-      })
+      const error = await reconcileLine(l, c)
       if (!error) ok++
     }
     setFilling(false); setMsg(`${ok} lançamento(s) conciliado(s).`); void load()
@@ -286,11 +328,27 @@ export function ReconcileTab() {
   async function undo(l: StatementLine) { await supabase.rpc('fin_unreconcile', { _line: l.id }); void load() }
   async function restore(l: StatementLine) { await supabase.from('fin_statement_lines').update({ status: 'pendente' }).eq('id', l.id); void load() }
 
+  const cur = active.find((a) => a.id === account)
   if (!active.length) return <EmptyState icon={FileUp} title="Cadastre uma conta primeiro">Em <b>Contas e categorias</b>, cadastre a conta do banco ou o cartão que você vai conciliar.</EmptyState>
   return (
     <div className="space-y-4">
+      {active.length > 1 && (
+        <div className="flex flex-wrap gap-1.5">
+          {active.map((a) => <button key={a.id} onClick={() => setAccount(a.id)} className={`rounded-full border px-3 py-1 text-sm ${a.id === account ? 'border-brand-600 bg-brand-600 font-semibold text-white' : 'border-stone-300 bg-white text-stone-700 hover:border-brand-400 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300'}`}>{a.name}</button>)}
+        </div>
+      )}
+      {cur && (
+        <div className="flex flex-wrap items-center gap-3 rounded-2xl border-2 border-brand-500 bg-brand-50 p-3 dark:border-brand-700 dark:bg-brand-900/30">
+          <Landmark className="size-7 shrink-0 text-brand-700 dark:text-brand-300" />
+          <div className="min-w-0 flex-1">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-brand-700 dark:text-brand-300">Conciliando a conta</div>
+            <div className="truncate font-display text-xl font-semibold">{cur.name}</div>
+            <div className="truncate text-xs text-stone-600 dark:text-stone-400">{[cur.bank, cur.account_ref].filter(Boolean).join(' · ') || 'Sem banco/agência cadastrados — preencha em Contas e categorias para o sistema avisar se o arquivo for de outra conta'}</div>
+          </div>
+          <div className="text-right"><div className="text-[11px] text-stone-500">Saldo no sistema</div><div className="font-display text-lg font-semibold tabular-nums">{money(balances.get(cur.id) ?? cur.opening_balance_cents)}</div></div>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
-        <select className="input max-w-xs" value={account} onChange={(e) => setAccount(e.target.value)}>{active.map((a) => <option key={a.id} value={a.id}>{a.name}{a.bank ? ` · ${a.bank}` : ''}</option>)}</select>
         {!readOnly && <button className="btn-primary" onClick={() => setImporting(true)}><FileUp className="size-4" /> Importar extrato</button>}
         {!readOnly && <button className="btn-outline" onClick={async () => { const { data } = await supabase.rpc('fin_auto_reconcile', { _account: account }); setMsg(data ? `${data} lançamento(s) conciliado(s) sozinho(s) (regras aprendidas e aplicação automática Rende Fácil).` : 'Nada para conciliar sozinho agora.'); void load() }}><Sparkles className="size-4" /> Conciliar automáticos</button>}
         {!readOnly && receivables.length > 0 && <button className="btn-outline" onClick={async () => { const { data } = await supabase.rpc('fin_auto_link_receipts', { _account: account }); setMsg(data ? `${data} pagamento(s) de consulta reconhecido(s) e baixado(s).` : 'Nenhum pagamento de consulta reconhecido automaticamente. Use os botões verdes em cada entrada.'); void load() }}><Sparkles className="size-4" /> Reconhecer pagamentos de consultas</button>}

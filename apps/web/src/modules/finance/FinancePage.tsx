@@ -10,7 +10,7 @@ import { BarChart, useCountUp, useShown } from '../wellness/charts'
 import { FinProvider, Modal, useFin } from './data'
 import { AssetsTab, DebtsTab, debtBalance, ProjectsTab } from './Patrimony'
 import { ReconcileTab } from './Reconcile'
-import { ACCOUNT_KINDS, br, centsToInput, groupOf, parseMoney, position, type Account, type Category, type Rule, type Tx } from './lib'
+import { ACCOUNT_KINDS, br, centsToInput, groupOf, parseMoney, PAYER_KINDS, position, type Account, type Category, type Payer, type PayerKind, type Rule, type Tx } from './lib'
 
 const TABS = [
   { key: 'resumo', label: 'Resumo', icon: LayoutDashboard },
@@ -28,11 +28,11 @@ const Money = ({ cents, className = '' }: { cents: number; className?: string })
 
 // ------------------------------------------------------------------ lançamento (criar/editar)
 function TxForm({ initial, onClose, onSaved }: { initial: Tx | null; onClose: () => void; onSaved: () => void }) {
-  const { accounts, categories, assets, projects, debts } = useFin()
+  const { accounts, categories, assets, projects, debts, payers } = useFin()
   const [f, setF] = useState({
     kind: initial?.kind ?? 'despesa', status: initial?.status ?? 'realizado', description: initial?.description ?? '', amount: centsToInput(initial?.amount_cents),
     occurred_on: initial?.occurred_on ?? todayISO(), due_on: initial?.due_on ?? '', account_id: initial?.account_id ?? '', category_id: initial?.category_id ?? '',
-    asset_id: initial?.asset_id ?? '', project_id: initial?.project_id ?? '', debt_id: initial?.debt_id ?? '', payment_method: initial?.payment_method ?? '', notes: initial?.notes ?? '',
+    asset_id: initial?.asset_id ?? '', project_id: initial?.project_id ?? '', debt_id: initial?.debt_id ?? '', payment_method: initial?.payment_method ?? '', notes: initial?.notes ?? '', payer_id: initial?.payer_id ?? '',
   })
   const [error, setError] = useState('')
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }))
@@ -45,6 +45,7 @@ function TxForm({ initial, onClose, onSaved }: { initial: Tx | null; onClose: ()
       kind: f.kind, status: f.status, description: f.description.trim(), amount_cents: amount, occurred_on: f.occurred_on, due_on: f.status === 'previsto' ? (f.due_on || null) : null,
       account_id: f.account_id || null, category_id: f.category_id || null, category: categories.find((c) => c.id === f.category_id)?.name ?? null,
       asset_id: f.asset_id || null, project_id: f.project_id || null, debt_id: f.debt_id || null, payment_method: f.payment_method.trim() || null, notes: f.notes.trim() || null,
+      payer_id: f.kind === 'receita' ? (f.payer_id || null) : null,
     }
     const { error } = initial ? await supabase.from('finance_transactions').update(row).eq('id', initial.id) : await supabase.from('finance_transactions').insert(row)
     if (error) return setError(errorMessage(error))
@@ -77,6 +78,7 @@ function TxForm({ initial, onClose, onSaved }: { initial: Tx | null; onClose: ()
           <select className="input" value={f.project_id} onChange={set('project_id')}><option value="">Projeto…</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
           <select className="input" value={f.debt_id} onChange={set('debt_id')}><option value="">Dívida…</option>{debts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
         </div>
+        {f.kind === 'receita' && <select className="input" value={f.payer_id} onChange={set('payer_id')}><option value="">Recebido de… (empregador, cliente — opcional)</option>{payers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
         <input className="input" placeholder="Forma de pagamento (opcional)" value={f.payment_method} onChange={set('payment_method')} />
         <textarea className="input min-h-14" placeholder="Observações" value={f.notes} onChange={set('notes')} />
         {error && <Alert>{error}</Alert>}
@@ -88,8 +90,8 @@ function TxForm({ initial, onClose, onSaved }: { initial: Tx | null; onClose: ()
 
 // ------------------------------------------------------------------ extrato (lista geral ou filtrada)
 function StatementTab() {
-  const { accounts, categories, readOnly, owner } = useFin()
-  const [flt, setFlt] = useState({ account: '', from: monthStart(), to: todayISO(), category: '', text: '', status: '' })
+  const { accounts, categories, payers, readOnly, owner } = useFin()
+  const [flt, setFlt] = useState({ account: '', from: monthStart(), to: todayISO(), category: '', text: '', status: '', payer: '' })
   const [rows, setRows] = useState<Tx[] | null>(null)
   const [edit, setEdit] = useState<Tx | 'novo' | null>(null)
   const load = useCallback(async () => {
@@ -97,6 +99,7 @@ function StatementTab() {
     if (flt.account) q = flt.account === 'sem' ? q.is('account_id', null) : q.eq('account_id', flt.account)
     if (flt.category) q = flt.category === 'sem' ? q.is('category_id', null) : q.eq('category_id', flt.category)
     if (flt.status) q = q.eq('status', flt.status)
+    if (flt.payer) q = q.eq('payer_id', flt.payer)
     if (flt.text.trim()) q = q.ilike('description', `%${flt.text.trim()}%`)
     const { data } = await q
     setRows((data ?? []) as Tx[])
@@ -110,12 +113,13 @@ function StatementTab() {
   const set = (k: keyof typeof flt) => (e: { target: { value: string } }) => setFlt((x) => ({ ...x, [k]: e.target.value }))
   return (
     <div className="space-y-3">
-      <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+      <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-7">
         <select className="input !py-1.5" value={flt.account} onChange={set('account')}><option value="">Todas as contas</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}<option value="sem">Sem conta</option></select>
         <input type="date" className="input !py-1.5" value={flt.from} onChange={set('from')} />
         <input type="date" className="input !py-1.5" value={flt.to} onChange={set('to')} />
         <select className="input !py-1.5" value={flt.category} onChange={set('category')}><option value="">Todas as categorias</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}<option value="sem">Sem categoria</option></select>
         <select className="input !py-1.5" value={flt.status} onChange={set('status')}><option value="">Realizados e previstos</option><option value="realizado">Realizados</option><option value="previsto">Previstos</option></select>
+        <select className="input !py-1.5" value={flt.payer} onChange={set('payer')}><option value="">Todos os pagadores</option>{payers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
         <input className="input !py-1.5" placeholder="Buscar…" value={flt.text} onChange={set('text')} />
       </div>
       <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -129,7 +133,7 @@ function StatementTab() {
             <li key={t.id}>
               <button disabled={readOnly} onClick={() => setEdit(t)} className="flex w-full items-center gap-3 px-3 py-2 text-left enabled:hover:bg-stone-50 dark:enabled:hover:bg-stone-800/50">
                 <span className="w-20 shrink-0 tabular-nums text-stone-500">{br(t.occurred_on)}</span>
-                <span className="min-w-0 flex-1"><span className="block truncate">{t.description}</span><span className="block truncate text-xs text-stone-500">{[t.category ?? 'sem categoria', t.category_id && categories.find((c) => c.id === t.category_id)?.affects_balance === false ? 'não altera o saldo' : null, acc(t.account_id), t.status === 'previsto' ? 'previsto' : null, t.auto_reconciled ? 'conciliado sozinho' : null].filter(Boolean).join(' · ')}</span></span>
+                <span className="min-w-0 flex-1"><span className="block truncate">{t.description}</span><span className="block truncate text-xs text-stone-500">{[t.category ?? 'sem categoria', t.category_id && categories.find((c) => c.id === t.category_id)?.affects_balance === false ? 'não altera o saldo' : null, acc(t.account_id), t.payer_id ? `de ${payers.find((p) => p.id === t.payer_id)?.name ?? '—'}` : null, t.status === 'previsto' ? 'previsto' : null, t.auto_reconciled ? 'conciliado sozinho' : null].filter(Boolean).join(' · ')}</span></span>
                 <span className={`shrink-0 tabular-nums ${t.category_id && transfer.has(t.category_id) ? 'text-stone-500' : t.kind === 'despesa' ? 'text-red-600' : 'text-emerald-600'}`}>{t.kind === 'despesa' ? '−' : '+'}{money(t.amount_cents)}</span>
               </button>
             </li>
@@ -208,8 +212,9 @@ function SummaryTab({ go }: { go: (t: TabKey) => void }) {
 
 // ------------------------------------------------------------------ contas, categorias e regras
 function SetupTab() {
-  const { accounts, categories, assets, projects, debts, readOnly, reload, owner } = useFin()
+  const { accounts, categories, assets, projects, debts, payers, readOnly, reload, owner } = useFin()
   const [acc, setAcc] = useState<Partial<Account> | null>(null)
+  const [payer, setPayer] = useState<Partial<Payer> | null>(null)
   const [newCat, setNewCat] = useState({ name: '', kind: 'despesa' as Category['kind'] })
   const [rules, setRules] = useState<Rule[]>([])
   const [error, setError] = useState('')
@@ -223,6 +228,14 @@ function SetupTab() {
     if (error) return setError(errorMessage(error))
     setAcc(null); await reload()
   }
+  async function savePayer(e: FormEvent) {
+    e.preventDefault(); setError('')
+    if (!payer?.name?.trim()) return
+    const row = { name: payer.name.trim(), kind: payer.kind ?? 'empregador', document: payer.document?.trim() || null, notes: payer.notes?.trim() || null, archived: payer.archived ?? false }
+    const { error } = payer.id ? await supabase.from('fin_payers').update(row).eq('id', payer.id) : await supabase.from('fin_payers').insert(row)
+    if (error) return setError(errorMessage(error).includes('duplicate') ? 'Já existe um pagador com esse nome.' : errorMessage(error))
+    setPayer(null); await reload()
+  }
   async function addCat() { if (!newCat.name.trim()) return; const { error } = await supabase.from('fin_categories').insert({ name: newCat.name.trim(), kind: newCat.kind }); if (error) setError(errorMessage(error)); else { setNewCat({ ...newCat, name: '' }); await reload() } }
   async function renameCat(c: Category) { const n = prompt('Novo nome da categoria', c.name); if (n?.trim()) { await supabase.from('fin_categories').update({ name: n.trim() }).eq('id', c.id); await reload() } }
   async function archiveCat(c: Category) { await supabase.from('fin_categories').update({ archived: !c.archived }).eq('id', c.id); await reload() }
@@ -235,6 +248,15 @@ function SetupTab() {
         {accounts.length === 0 ? <EmptyState icon={WalletCards} title="Nenhuma conta">Cadastre cada conta bancária ou cartão que você vai conciliar.</EmptyState> : (
           <ul className="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white text-sm dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900">
             {accounts.map((a) => <li key={a.id} className="flex items-center gap-2 px-3 py-2"><span className="flex-1">{a.name} <span className="text-xs text-stone-500">· {ACCOUNT_KINDS[a.kind]}{a.bank ? ` · ${a.bank}` : ''}{a.account_ref ? ` · ${a.account_ref}` : ''}{a.archived ? ' · arquivada' : ''}</span></span>{!readOnly && <button className="btn-ghost !p-1" onClick={() => setAcc(a)} aria-label="Editar"><Pencil className="size-4" /></button>}</li>)}
+          </ul>
+        )}
+      </section>
+      <section>
+        <div className="mb-1 flex items-center justify-between"><h3 className="font-medium">Empregadores e pagadores</h3>{!readOnly && <button className="btn-primary !py-1.5" onClick={() => setPayer({ kind: 'empregador' })}><Plus className="size-4" /> Pagador</button>}</div>
+        <p className="mb-2 text-xs text-stone-500">Quem te paga: empregador, clientes, inquilino… Na conciliação, escolha em "Recebido de" e o extrato mostra a renda separada por fonte (ajuda no imposto de renda).</p>
+        {payers.length === 0 ? <p className="text-sm text-stone-500">Nenhum cadastrado.</p> : (
+          <ul className="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white text-sm dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900">
+            {payers.map((p) => <li key={p.id} className={`flex items-center gap-2 px-3 py-2 ${p.archived ? 'opacity-50' : ''}`}><span className="flex-1">{p.name} <span className="text-xs text-stone-500">· {PAYER_KINDS[p.kind]}{p.document ? ` · ${p.document}` : ''}{p.archived ? ' · arquivado' : ''}</span></span>{!readOnly && <button className="btn-ghost !p-1" onClick={() => setPayer(p)} aria-label="Editar"><Pencil className="size-4" /></button>}</li>)}
           </ul>
         )}
       </section>
@@ -257,7 +279,7 @@ function SetupTab() {
           <ul className="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white text-sm dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900">
             {rules.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                <span className="min-w-0 flex-1"><code className="text-xs">{r.pattern}</code><br /><span className="text-xs text-stone-500">→ {name(categories, r.category_id) ?? '—'}{r.description ? ` · "${r.description}"` : ''}{r.asset_id ? ` · bem: ${name(assets, r.asset_id)}` : ''}{r.project_id ? ` · projeto: ${name(projects, r.project_id)}` : ''}{r.debt_id ? ` · dívida: ${name(debts, r.debt_id)}` : ''} · usada {r.hits}×</span></span>
+                <span className="min-w-0 flex-1"><code className="text-xs">{r.pattern}</code><br /><span className="text-xs text-stone-500">→ {name(categories, r.category_id) ?? '—'}{r.description ? ` · "${r.description}"` : ''}{r.asset_id ? ` · bem: ${name(assets, r.asset_id)}` : ''}{r.project_id ? ` · projeto: ${name(projects, r.project_id)}` : ''}{r.debt_id ? ` · dívida: ${name(debts, r.debt_id)}` : ''}{r.payer_id ? ` · de: ${name(payers, r.payer_id)}` : ''} · usada {r.hits}×</span></span>
                 {!readOnly && <><label className="flex items-center gap-1 text-xs"><input type="checkbox" checked={r.auto} onChange={async (e) => { await supabase.from('fin_rules').update({ auto: e.target.checked }).eq('id', r.id); void loadRules() }} /> automática</label>
                   <button className="btn-ghost !p-1" onClick={async () => { await supabase.from('fin_rules').delete().eq('id', r.id); void loadRules() }} aria-label="Apagar regra"><Trash2 className="size-3.5" /></button></>}
               </li>
@@ -265,6 +287,21 @@ function SetupTab() {
           </ul>
         )}
       </section>
+      {payer && (
+        <Modal title={payer.id ? 'Editar pagador' : 'Novo empregador / pagador'} onClose={() => setPayer(null)}>
+          <form onSubmit={savePayer} className="space-y-3">
+            <input className="input" required autoFocus placeholder="Nome (ex.: Empresa Alfa Ltda)" value={payer.name ?? ''} onChange={(e) => setPayer({ ...payer, name: e.target.value })} />
+            <div className="grid grid-cols-2 gap-2">
+              <select className="input" value={payer.kind ?? 'empregador'} onChange={(e) => setPayer({ ...payer, kind: e.target.value as PayerKind })}>{Object.entries(PAYER_KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+              <input className="input" placeholder="CNPJ / CPF (opcional)" maxLength={20} value={payer.document ?? ''} onChange={(e) => setPayer({ ...payer, document: e.target.value })} />
+            </div>
+            <textarea className="input min-h-14" placeholder="Observações (opcional)" value={payer.notes ?? ''} onChange={(e) => setPayer({ ...payer, notes: e.target.value })} />
+            {payer.id && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={payer.archived ?? false} onChange={(e) => setPayer({ ...payer, archived: e.target.checked })} /> Arquivar (não paga mais)</label>}
+            {error && <Alert>{error}</Alert>}
+            <div className="flex gap-2">{payer.id && <button type="button" className="btn-danger" onClick={async () => { if (!confirm('Apagar este pagador? Os lançamentos ficam, só sem o pagador.')) return; await supabase.from('fin_payers').delete().eq('id', payer.id!); setPayer(null); await reload() }}><Trash2 className="size-4" /> Apagar</button>}<button className="btn-primary ml-auto">Salvar</button></div>
+          </form>
+        </Modal>
+      )}
       {acc && (
         <Modal title={acc.id ? 'Editar conta' : 'Nova conta'} onClose={() => setAcc(null)}>
           <form onSubmit={saveAcc} className="space-y-3">
