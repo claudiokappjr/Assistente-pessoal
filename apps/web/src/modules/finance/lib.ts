@@ -1,6 +1,6 @@
 // Finanças: tipos, leitura de extratos (OFX/CSV) e cálculo de custo/lucro do patrimônio.
 export interface Account { id: string; owner_id: string; name: string; kind: string; bank: string | null; bank_code: string | null; account_ref: string | null; opening_balance_cents: number; opening_on: string | null; archived: boolean; irpf_year: number | null; irpf_value_prev_cents: number | null; irpf_value_cents: number | null; irpf_code: string | null; notes: string | null }
-export interface Category { id: string; name: string; kind: 'despesa' | 'receita' | 'transferencia'; color: string | null; archived: boolean }
+export interface Category { id: string; name: string; kind: 'despesa' | 'receita' | 'transferencia'; color: string | null; archived: boolean; affects_balance: boolean }
 export interface Project { id: string; name: string; description: string | null; budget_cents: number | null; started_on: string | null; status: string }
 export interface Asset {
   id: string; name: string; kind: string; subtype: string | null; ticker: string | null; project_id: string | null; acquired_on: string | null

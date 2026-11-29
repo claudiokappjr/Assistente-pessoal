@@ -22,12 +22,15 @@ export function FinProvider({ owner, readOnly, children }: { owner: string; read
     const [accounts, categories, projects, assets, entries, debts, payments, txs] = await Promise.all([
       q<Account>('fin_accounts'), q<Category>('fin_categories', 'name'), q<Project>('fin_projects'), q<Asset>('fin_assets', 'name'),
       q<AssetEntry>('fin_asset_entries', 'entry_on'), q<Debt>('fin_debts'), q<DebtPayment>('fin_debt_payments', 'paid_on'),
-      supabase.from('finance_transactions').select('account_id, kind, amount_cents, occurred_on').eq('owner_id', owner).eq('status', 'realizado').not('account_id', 'is', null).limit(50000)
-        .then(({ data }) => (data ?? []) as { account_id: string; kind: string; amount_cents: number; occurred_on: string }[]),
+      supabase.from('finance_transactions').select('account_id, kind, amount_cents, occurred_on, category_id').eq('owner_id', owner).eq('status', 'realizado').not('account_id', 'is', null).limit(50000)
+        .then(({ data }) => (data ?? []) as { account_id: string; kind: string; amount_cents: number; occurred_on: string; category_id: string | null }[]),
     ])
     const balances = new Map<string, number>(accounts.map((a) => [a.id, a.opening_balance_cents]))
     const opening = new Map(accounts.map((a) => [a.id, a.opening_on]))
+    // Aplicação automática da própria conta (ex.: Rende Fácil) não mexe no saldo.
+    const neutral = new Set(categories.filter((c) => c.affects_balance === false).map((c) => c.id))
     for (const t of txs) {
+      if (t.category_id && neutral.has(t.category_id)) continue
       const o = opening.get(t.account_id)
       if (o && t.occurred_on <= o) continue
       balances.set(t.account_id, (balances.get(t.account_id) ?? 0) + (t.kind === 'receita' ? t.amount_cents : -t.amount_cents))

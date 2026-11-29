@@ -129,7 +129,7 @@ function StatementTab() {
             <li key={t.id}>
               <button disabled={readOnly} onClick={() => setEdit(t)} className="flex w-full items-center gap-3 px-3 py-2 text-left enabled:hover:bg-stone-50 dark:enabled:hover:bg-stone-800/50">
                 <span className="w-20 shrink-0 tabular-nums text-stone-500">{br(t.occurred_on)}</span>
-                <span className="min-w-0 flex-1"><span className="block truncate">{t.description}</span><span className="block truncate text-xs text-stone-500">{[t.category ?? 'sem categoria', acc(t.account_id), t.status === 'previsto' ? 'previsto' : null, t.auto_reconciled ? 'conciliado sozinho' : null].filter(Boolean).join(' · ')}</span></span>
+                <span className="min-w-0 flex-1"><span className="block truncate">{t.description}</span><span className="block truncate text-xs text-stone-500">{[t.category ?? 'sem categoria', t.category_id && categories.find((c) => c.id === t.category_id)?.affects_balance === false ? 'não altera o saldo' : null, acc(t.account_id), t.status === 'previsto' ? 'previsto' : null, t.auto_reconciled ? 'conciliado sozinho' : null].filter(Boolean).join(' · ')}</span></span>
                 <span className={`shrink-0 tabular-nums ${t.category_id && transfer.has(t.category_id) ? 'text-stone-500' : t.kind === 'despesa' ? 'text-red-600' : 'text-emerald-600'}`}>{t.kind === 'despesa' ? '−' : '+'}{money(t.amount_cents)}</span>
               </button>
             </li>
@@ -245,7 +245,7 @@ function SetupTab() {
           {(['despesa', 'receita', 'transferencia'] as const).map((k) => (
             <div key={k}><div className="mb-1 text-xs font-semibold uppercase tracking-wide text-stone-500">{k === 'despesa' ? 'Despesas' : k === 'receita' ? 'Receitas' : 'Transferências'}</div>
               <ul className="space-y-1 text-sm">{categories.filter((c) => c.kind === k).map((c) => (
-                <li key={c.id} className={`flex items-center gap-1 rounded-lg px-2 py-1 ${c.archived ? 'opacity-50' : 'bg-stone-50 dark:bg-stone-800/50'}`}><span className="flex-1 truncate">{c.name}</span>{!readOnly && <><button className="btn-ghost !p-0.5" onClick={() => void renameCat(c)} aria-label="Renomear"><Pencil className="size-3.5" /></button><button className="text-[11px] text-stone-500 underline" onClick={() => void archiveCat(c)}>{c.archived ? 'reativar' : 'ocultar'}</button></>}</li>
+                <li key={c.id} className={`flex items-center gap-1 rounded-lg px-2 py-1 ${c.archived ? 'opacity-50' : 'bg-stone-50 dark:bg-stone-800/50'}`}><span className="flex-1 truncate">{c.name}{!c.affects_balance && <span className="block text-[10px] text-sky-700 dark:text-sky-300">não altera o saldo</span>}</span>{!readOnly && k === 'transferencia' && <button className="text-[11px] text-stone-500 underline" title="Para aplicação automática que continua dentro da conta (ex.: BB Rende Fácil)" onClick={async () => { await supabase.from('fin_categories').update({ affects_balance: !c.affects_balance }).eq('id', c.id); await reload() }}>{c.affects_balance ? 'neutra?' : 'mexe no saldo?'}</button>}{!readOnly && <><button className="btn-ghost !p-0.5" onClick={() => void renameCat(c)} aria-label="Renomear"><Pencil className="size-3.5" /></button><button className="text-[11px] text-stone-500 underline" onClick={() => void archiveCat(c)}>{c.archived ? 'reativar' : 'ocultar'}</button></>}</li>
               ))}</ul></div>
           ))}
         </div>

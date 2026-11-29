@@ -185,7 +185,7 @@ function LineRow({ l, rule, receivables, onDone, onDraft }: { l: StatementLine; 
           <select className="input !py-1.5" value={c.category_id} onChange={(e) => e.target.value === '__new' ? setNewCat('') : setC({ ...c, category_id: e.target.value })}>
             <option value="">Categoria…</option>
             <optgroup label={kind === 'despesa' ? 'Despesas' : 'Receitas'}>{cats.filter((x) => x.kind === kind).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>
-            <optgroup label="Transferências (não contam como gasto/receita)">{cats.filter((x) => x.kind === 'transferencia').map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>
+            <optgroup label="Transferências (não contam como gasto/receita)">{cats.filter((x) => x.kind === 'transferencia').map((x) => <option key={x.id} value={x.id}>{x.name}{x.affects_balance ? '' : ' — não altera o saldo'}</option>)}</optgroup>
             <option value="__new">+ Nova categoria…</option>
           </select>
         ) : (
@@ -292,6 +292,7 @@ export function ReconcileTab() {
       <div className="flex flex-wrap items-center gap-2">
         <select className="input max-w-xs" value={account} onChange={(e) => setAccount(e.target.value)}>{active.map((a) => <option key={a.id} value={a.id}>{a.name}{a.bank ? ` · ${a.bank}` : ''}</option>)}</select>
         {!readOnly && <button className="btn-primary" onClick={() => setImporting(true)}><FileUp className="size-4" /> Importar extrato</button>}
+        {!readOnly && <button className="btn-outline" onClick={async () => { const { data } = await supabase.rpc('fin_auto_reconcile', { _account: account }); setMsg(data ? `${data} lançamento(s) conciliado(s) sozinho(s) (regras aprendidas e aplicação automática Rende Fácil).` : 'Nada para conciliar sozinho agora.'); void load() }}><Sparkles className="size-4" /> Conciliar automáticos</button>}
         {!readOnly && receivables.length > 0 && <button className="btn-outline" onClick={async () => { const { data } = await supabase.rpc('fin_auto_link_receipts', { _account: account }); setMsg(data ? `${data} pagamento(s) de consulta reconhecido(s) e baixado(s).` : 'Nenhum pagamento de consulta reconhecido automaticamente. Use os botões verdes em cada entrada.'); void load() }}><Sparkles className="size-4" /> Reconhecer pagamentos de consultas</button>}
       </div>
       {msg && <Alert kind="success">{msg}</Alert>}

@@ -894,4 +894,18 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 select test.ok((select draft->>'description' from public.fin_statement_lines where id = '00000000-0000-0000-0000-0000000000f8') = 'Padaria', 'Outra pessoa não mexe no rascunho');
 rollback;
 
+-- Rende Fácil: movimentos da aplicação automática são conciliados como neutros.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.fin_accounts (id, name) values ('00000000-0000-0000-0000-0000000000f9', 'BB');
+insert into public.fin_statement_lines (account_id, posted_on, amount_cents, description, fitid) values
+  ('00000000-0000-0000-0000-0000000000f9', '2026-11-02', -50000, 'BB Rende Fácil - Aplicação', 'rf1'),
+  ('00000000-0000-0000-0000-0000000000f9', '2026-11-09', 20000, 'BB RENDE FACIL RESGATE', 'rf2'),
+  ('00000000-0000-0000-0000-0000000000f9', '2026-11-30', 312, 'RENDE FACIL RENDIMENTO', 'rf3');
+select test.ok(public.fin_auto_reconcile('00000000-0000-0000-0000-0000000000f9') = 2, 'Aplicação e resgate do Rende Fácil conciliam sozinhos');
+select test.ok((select bool_and(not c.affects_balance) from public.finance_transactions t join public.fin_categories c on c.id = t.category_id where t.account_id = '00000000-0000-0000-0000-0000000000f9'), 'Ficam numa categoria que não mexe no saldo');
+select test.ok((select status from public.fin_statement_lines where fitid = 'rf3') = 'pendente', 'Rendimento continua para você classificar');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'
