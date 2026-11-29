@@ -6,6 +6,9 @@ import { money } from '../config'
 import { finNorm, Modal, useFin } from './data'
 import { br, decodeFile, ENTRY_KINDS, parseCSV, parseOFX, withFitids, type Parsed, type Rule, type StatementLine } from './lib'
 
+/** Consulta ou pacote ainda não pago (profissional). */
+export interface Receivable { kind: 'consulta' | 'pacote'; id: string; label: string; date: string; amount_cents: number }
+
 interface Choice { category_id: string; description: string; asset_id: string; asset_entry_kind: string; project_id: string; debt_id: string; learn: boolean }
 
 // ------------------------------------------------------------------ importar extrato
@@ -50,8 +53,10 @@ function ImportDialog({ accountId, onClose, onDone }: { accountId: string; onClo
     if (e2) { setBusy(''); return setError(errorMessage(e2)) }
     await supabase.from('fin_imports').update({ lines_new: ins?.length ?? 0 }).eq('id', imp.id)
     const { data: auto } = await supabase.rpc('fin_auto_reconcile', { _account: accountId })
+    // Profissional: Pix/TED com o nome do cliente e o valor de uma consulta a receber dão baixa sozinhos.
+    const { data: fees } = await supabase.rpc('fin_auto_link_receipts', { _account: accountId })
     setBusy('')
-    onDone(`${ins?.length ?? 0} lançamento(s) novo(s)${preview.lines.length - (ins?.length ?? 0) > 0 ? `, ${preview.lines.length - (ins?.length ?? 0)} já existiam` : ''}${auto ? `. ${auto} conciliado(s) sozinho(s) pelas regras aprendidas` : ''}.`)
+    onDone(`${ins?.length ?? 0} lançamento(s) novo(s)${preview.lines.length - (ins?.length ?? 0) > 0 ? `, ${preview.lines.length - (ins?.length ?? 0)} já existiam` : ''}${auto ? `. ${auto} conciliado(s) sozinho(s) pelas regras aprendidas` : ''}${fees ? `. ${fees} pagamento(s) de consulta reconhecido(s) e baixado(s)` : ''}.`)
   }
 
   const total = preview?.lines.reduce((s, l) => s + l.amount_cents, 0) ?? 0
@@ -90,7 +95,35 @@ function ImportDialog({ accountId, onClose, onDone }: { accountId: string; onClo
 }
 
 // ------------------------------------------------------------------ linha pendente
-function LineRow({ l, rule, onDone }: { l: StatementLine; rule: Rule | undefined; onDone: () => void }) {
+function ReceivableBox({ l, receivables, onDone }: { l: StatementLine; receivables: Receivable[]; onDone: () => void }) {
+  const exact = receivables.filter((r) => r.amount_cents === l.amount_cents)
+  const [other, setOther] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  async function link(r: Receivable) {
+    setBusy(true); setError('')
+    const { error } = await supabase.rpc('fin_link_receipt', { _line: l.id, _appointment: r.kind === 'consulta' ? r.id : null, _credit: r.kind === 'pacote' ? r.id : null })
+    setBusy(false)
+    if (error) return setError(errorMessage(error))
+    onDone()
+  }
+  if (!receivables.length) return null
+  return (
+    <div className="mt-2 rounded-xl bg-emerald-50 p-2.5 text-sm dark:bg-emerald-950/30">
+      <div className="mb-1.5 text-xs font-medium text-emerald-800 dark:text-emerald-300">É pagamento de consulta? Um toque dá baixa e concilia:</div>
+      <div className="flex flex-wrap gap-1.5">
+        {exact.slice(0, 4).map((r) => <button key={r.id} disabled={busy} onClick={() => void link(r)} className="rounded-full border border-emerald-300 bg-white px-2.5 py-1 text-xs font-medium text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-stone-900 dark:text-emerald-300">{r.label} · {money(r.amount_cents)}</button>)}
+        <select className="input !w-auto !py-1 text-xs" value={other} onChange={(e) => { setOther(e.target.value); const r = receivables.find((x) => x.id === e.target.value); if (r) void link(r) }}>
+          <option value="">{exact.length ? 'Outra…' : 'Escolher consulta ou pacote…'}</option>
+          {receivables.map((r) => <option key={r.id} value={r.id}>{r.label} · {money(r.amount_cents)}</option>)}
+        </select>
+      </div>
+      {error && <div className="mt-2"><Alert>{error}</Alert></div>}
+    </div>
+  )
+}
+
+function LineRow({ l, rule, receivables, onDone }: { l: StatementLine; rule: Rule | undefined; receivables: Receivable[]; onDone: () => void }) {
   const { categories, assets, projects, debts, reload } = useFin()
   const kind = l.amount_cents < 0 ? 'despesa' : 'receita'
   const [c, setC] = useState<Choice>({
@@ -130,6 +163,7 @@ function LineRow({ l, rule, onDone }: { l: StatementLine; rule: Rule | undefined
         <span className={`font-display text-lg font-semibold tabular-nums ${l.amount_cents < 0 ? 'text-red-600' : 'text-emerald-600'}`}>{money(l.amount_cents)}</span>
       </div>
       {rule && <div className="mt-1 flex items-center gap-1 text-xs text-violet-700 dark:text-violet-300"><Sparkles className="size-3.5" /> Sugestão aprendida de um lançamento parecido</div>}
+      {kind === 'receita' && <ReceivableBox l={l} receivables={receivables} onDone={onDone} />}
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
         {newCat === null ? (
           <select className="input !py-1.5" value={c.category_id} onChange={(e) => e.target.value === '__new' ? setNewCat('') : setC({ ...c, category_id: e.target.value })}>
@@ -176,6 +210,7 @@ export function ReconcileTab() {
   const [importing, setImporting] = useState(false)
   const [msg, setMsg] = useState('')
   const [bulk, setBulk] = useState(false)
+  const [receivables, setReceivables] = useState<Receivable[]>([])
   useEffect(() => { if (!account && active[0]) setAccount(active[0].id) }, [active, account])
 
   const load = useCallback(async () => {
@@ -185,7 +220,19 @@ export function ReconcileTab() {
       supabase.from('fin_rules').select('*').eq('owner_id', owner),
     ])
     setLines((l.data ?? []) as StatementLine[]); setRules((r.data ?? []) as Rule[])
-  }, [account, view, owner])
+    if (!readOnly && view === 'pendente') {
+      // Consultas e pacotes a receber (só existem para quem é profissional).
+      const [a, c] = await Promise.all([
+        supabase.from('pro_appointments').select('id, client_name, starts_at, price_cents').eq('owner_id', owner).eq('payment_status', 'pendente').neq('status', 'cancelada').neq('billing_mode', 'credito').not('price_cents', 'is', null).order('starts_at', { ascending: false }).limit(200),
+        supabase.from('client_credits').select('id, quantity, amount_cents, created_at, client_id').eq('owner_id', owner).eq('kind', 'compra').eq('paid', false).limit(100),
+      ])
+      const fmt = (iso: string) => new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit' }).format(new Date(iso))
+      setReceivables([
+        ...(a.data ?? []).filter((x) => x.price_cents > 0).map((x) => ({ kind: 'consulta' as const, id: x.id, label: `${x.client_name} ${fmt(x.starts_at)}`, date: x.starts_at, amount_cents: x.price_cents })),
+        ...(c.data ?? []).filter((x) => (x.amount_cents ?? 0) > 0).map((x) => ({ kind: 'pacote' as const, id: x.id, label: `Pacote ${x.quantity} consultas`, date: x.created_at, amount_cents: x.amount_cents })),
+      ])
+    }
+  }, [account, view, owner, readOnly])
   useEffect(() => { setLines(null); void load() }, [load])
 
   const ruleFor = useMemo(() => {
@@ -211,6 +258,7 @@ export function ReconcileTab() {
       <div className="flex flex-wrap items-center gap-2">
         <select className="input max-w-xs" value={account} onChange={(e) => setAccount(e.target.value)}>{active.map((a) => <option key={a.id} value={a.id}>{a.name}{a.bank ? ` · ${a.bank}` : ''}</option>)}</select>
         {!readOnly && <button className="btn-primary" onClick={() => setImporting(true)}><FileUp className="size-4" /> Importar extrato</button>}
+        {!readOnly && receivables.length > 0 && <button className="btn-outline" onClick={async () => { const { data } = await supabase.rpc('fin_auto_link_receipts', { _account: account }); setMsg(data ? `${data} pagamento(s) de consulta reconhecido(s) e baixado(s).` : 'Nenhum pagamento de consulta reconhecido automaticamente. Use os botões verdes em cada entrada.'); void load() }}><Sparkles className="size-4" /> Reconhecer pagamentos de consultas</button>}
       </div>
       {msg && <Alert kind="success">{msg}</Alert>}
       <div className="flex gap-1 rounded-xl bg-stone-100 p-1 text-sm dark:bg-stone-800">
@@ -225,7 +273,7 @@ export function ReconcileTab() {
       {lines === null ? <Spinner className="size-6" /> : lines.length === 0 ? (
         <p className="text-sm text-stone-500">{view === 'pendente' ? 'Nada a conciliar nesta conta. Importe um extrato para começar.' : 'Nada aqui.'}</p>
       ) : view === 'pendente' && !readOnly ? (
-        <ul className="space-y-2">{lines.map((l) => <LineRow key={l.id + (ruleFor(l)?.id ?? '')} l={l} rule={ruleFor(l)} onDone={() => void load()} />)}</ul>
+        <ul className="space-y-2">{lines.map((l) => <LineRow key={l.id + (ruleFor(l)?.id ?? '')} l={l} rule={ruleFor(l)} receivables={receivables} onDone={() => void load()} />)}</ul>
       ) : (
         <ul className="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white text-sm dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900">
           {lines.map((l) => (

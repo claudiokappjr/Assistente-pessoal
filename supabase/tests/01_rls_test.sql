@@ -847,4 +847,27 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
 select test.ok((select count(*) from public.fin_accounts) = 0 and (select count(*) from public.fin_assets) = 0, 'Admin não vê finanças');
 rollback;
 
+-- Conciliação liga recebimento à consulta do profissional.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+insert into public.fin_accounts (id, name) values ('00000000-0000-0000-0000-0000000000e2', 'Conta PJ');
+insert into public.pro_appointments (id, client_id, client_name, starts_at, price_cents, status) values
+  ('00000000-0000-0000-0000-0000000000e3', '00000000-0000-0000-0000-0000000000c1', 'Ciro Souza', now() - interval '3 days', 25000, 'realizada'),
+  ('00000000-0000-0000-0000-0000000000e4', null, 'Maria Lima', now() - interval '2 days', 30000, 'realizada');
+insert into public.fin_statement_lines (id, account_id, posted_on, amount_cents, description, fitid) values
+  ('00000000-0000-0000-0000-0000000000e5', '00000000-0000-0000-0000-0000000000e2', current_date, 25000, 'PIX RECEBIDO CIRO SOUZA', 'p1'),
+  ('00000000-0000-0000-0000-0000000000e6', '00000000-0000-0000-0000-0000000000e2', current_date, 30000, 'TED RECEBIDA 123', 'p2');
+select test.ok(public.fin_auto_link_receipts('00000000-0000-0000-0000-0000000000e2') = 1, 'Liga sozinho o Pix com o nome do cliente');
+select test.ok((select payment_status from public.pro_appointments where id = '00000000-0000-0000-0000-0000000000e3') = 'pago', 'Consulta fica paga');
+select test.ok((select payment_status from public.pro_appointments where id = '00000000-0000-0000-0000-0000000000e4') = 'pendente', 'Sem o nome não liga sozinho');
+select public.fin_link_receipt('00000000-0000-0000-0000-0000000000e6', '00000000-0000-0000-0000-0000000000e4');
+select test.ok((select paid_on from public.pro_appointments where id = '00000000-0000-0000-0000-0000000000e4') = current_date, 'Ligação manual dá baixa com a data do extrato');
+select test.fails($$select public.fin_link_receipt('00000000-0000-0000-0000-0000000000e6', '00000000-0000-0000-0000-0000000000e3')$$, 'Não liga duas vezes');
+select public.fin_unreconcile('00000000-0000-0000-0000-0000000000e6');
+select test.ok((select payment_status from public.pro_appointments where id = '00000000-0000-0000-0000-0000000000e4') = 'pendente', 'Desfazer volta para a receber');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+select test.fails($$select public.fin_link_receipt('00000000-0000-0000-0000-0000000000e6', '00000000-0000-0000-0000-0000000000e4')$$, 'Outro profissional não liga');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'
