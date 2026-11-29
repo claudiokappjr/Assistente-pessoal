@@ -123,13 +123,29 @@ function ReceivableBox({ l, receivables, onDone }: { l: StatementLine; receivabl
   )
 }
 
-function LineRow({ l, rule, receivables, onDone }: { l: StatementLine; rule: Rule | undefined; receivables: Receivable[]; onDone: () => void }) {
+function LineRow({ l, rule, receivables, onDone, onDraft }: { l: StatementLine; rule: Rule | undefined; receivables: Receivable[]; onDone: () => void; onDraft: (id: string, c: Choice) => void }) {
   const { categories, assets, projects, debts, reload } = useFin()
   const kind = l.amount_cents < 0 ? 'despesa' : 'receita'
-  const [c, setC] = useState<Choice>({
-    category_id: rule?.category_id ?? '', description: rule?.description ?? '', asset_id: rule?.asset_id ?? '', asset_entry_kind: rule?.asset_entry_kind ?? '',
-    project_id: rule?.project_id ?? '', debt_id: rule?.debt_id ?? '', learn: true,
+  const d = l.draft ?? {}
+  const [c, setCRaw] = useState<Choice>({
+    category_id: d.category_id ?? rule?.category_id ?? '', description: d.description ?? rule?.description ?? '', asset_id: d.asset_id ?? rule?.asset_id ?? '',
+    asset_entry_kind: d.asset_entry_kind ?? rule?.asset_entry_kind ?? '', project_id: d.project_id ?? rule?.project_id ?? '', debt_id: d.debt_id ?? rule?.debt_id ?? '', learn: d.learn ?? true,
   })
+  // Cada escolha é salva sozinha (rascunho), para não perder ao sair da tela.
+  const [saved, setSaved] = useState<'' | 'salvando' | 'salvo'>('')
+  const timer = useRef<number | undefined>(undefined)
+  const setC = (next: Choice) => {
+    setCRaw(next)
+    setSaved('salvando')
+    window.clearTimeout(timer.current)
+    timer.current = window.setTimeout(async () => {
+      const draft = Object.fromEntries(Object.entries(next).filter(([, v]) => v !== '' && v !== null))
+      const { error } = await supabase.from('fin_statement_lines').update({ draft }).eq('id', l.id)
+      setSaved(error ? '' : 'salvo')
+      onDraft(l.id, next)
+    }, 500)
+  }
+  useEffect(() => () => window.clearTimeout(timer.current), [])
   const [more, setMore] = useState(Boolean(rule?.asset_id || rule?.project_id || rule?.debt_id))
   const [newCat, setNewCat] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -140,7 +156,7 @@ function LineRow({ l, rule, receivables, onDone }: { l: StatementLine; rule: Rul
     if (!newCat?.trim()) return
     const { data, error } = await supabase.from('fin_categories').insert({ name: newCat.trim(), kind }).select('id').single()
     if (error) return setError(errorMessage(error))
-    await reload(); setC((x) => ({ ...x, category_id: data.id })); setNewCat(null)
+    await reload(); setC({ ...c, category_id: data.id }); setNewCat(null)
   }
   async function reconcile() {
     if (!c.category_id) return setError('Escolha a categoria.')
@@ -192,6 +208,7 @@ function LineRow({ l, rule, receivables, onDone }: { l: StatementLine; rule: Rul
       {error && <div className="mt-2"><Alert>{error}</Alert></div>}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <label className="flex items-center gap-1.5 text-xs text-stone-600 dark:text-stone-400"><input type="checkbox" checked={c.learn} onChange={(e) => setC({ ...c, learn: e.target.checked })} /> Lembrar para os próximos parecidos</label>
+        {saved && <span className="text-[11px] text-stone-400">{saved === 'salvando' ? 'salvando…' : '✓ escolha salva'}</span>}
         <button className="btn-ghost ml-auto !px-2.5 !py-1 text-xs" onClick={() => void ignore()}><EyeOff className="size-3.5" /> Ignorar</button>
         <button className="btn-primary !px-3 !py-1.5" disabled={busy} onClick={() => void reconcile()}>{busy ? <Spinner /> : <Check className="size-4" />} Conciliar</button>
       </div>
@@ -211,6 +228,8 @@ export function ReconcileTab() {
   const [msg, setMsg] = useState('')
   const [bulk, setBulk] = useState(false)
   const [receivables, setReceivables] = useState<Receivable[]>([])
+  const [drafts, setDrafts] = useState<Map<string, Choice>>(new Map())
+  const [filling, setFilling] = useState(false)
   useEffect(() => { if (!account && active[0]) setAccount(active[0].id) }, [active, account])
 
   const load = useCallback(async () => {
@@ -219,7 +238,7 @@ export function ReconcileTab() {
       supabase.from('fin_statement_lines').select('*').eq('account_id', account).eq('status', view).order('posted_on', { ascending: view === 'pendente' }).limit(500),
       supabase.from('fin_rules').select('*').eq('owner_id', owner),
     ])
-    setLines((l.data ?? []) as StatementLine[]); setRules((r.data ?? []) as Rule[])
+    setLines((l.data ?? []) as StatementLine[]); setRules((r.data ?? []) as Rule[]); setDrafts(new Map())
     if (!readOnly && view === 'pendente') {
       // Consultas e pacotes a receber (só existem para quem é profissional).
       const [a, c] = await Promise.all([
@@ -249,6 +268,21 @@ export function ReconcileTab() {
     }
     setBulk(false); void load()
   }
+  // Linhas com categoria escolhida (no rascunho salvo ou agora na tela) prontas para conciliar.
+  const ready = (lines ?? []).filter((l) => view === 'pendente' && (drafts.get(l.id)?.category_id || l.draft?.category_id))
+  async function reconcileFilled() {
+    setFilling(true)
+    let ok = 0
+    for (const l of ready) {
+      const c = drafts.get(l.id) ?? (l.draft as Choice)
+      const { error } = await supabase.rpc('fin_reconcile', {
+        _line: l.id, _category: c.category_id, _description: c.description || null, _asset: c.asset_id || null,
+        _asset_entry_kind: c.asset_id ? (c.asset_entry_kind || null) : null, _project: c.project_id || null, _debt: c.debt_id || null, _learn: c.learn ?? true,
+      })
+      if (!error) ok++
+    }
+    setFilling(false); setMsg(`${ok} lançamento(s) conciliado(s).`); void load()
+  }
   async function undo(l: StatementLine) { await supabase.rpc('fin_unreconcile', { _line: l.id }); void load() }
   async function restore(l: StatementLine) { await supabase.from('fin_statement_lines').update({ status: 'pendente' }).eq('id', l.id); void load() }
 
@@ -270,10 +304,16 @@ export function ReconcileTab() {
           <button className="btn-primary !px-3 !py-1.5" disabled={bulk} onClick={() => void acceptAll()}>{bulk ? <Spinner /> : <CheckCheck className="size-4" />} Aceitar todas</button>
         </div>
       )}
+      {ready.length > 0 && !readOnly && (
+        <div className="sticky top-2 z-10 flex flex-wrap items-center gap-2 rounded-2xl border border-brand-200 bg-brand-50 p-3 text-sm shadow-sm dark:border-brand-900 dark:bg-brand-900/30">
+          <Check className="size-4 text-brand-700" /><span className="flex-1"><b>{ready.length}</b> linha(s) com categoria escolhida (já salvas como rascunho).</span>
+          <button className="btn-primary !px-3 !py-1.5" disabled={filling} onClick={() => void reconcileFilled()}>{filling ? <Spinner /> : <CheckCheck className="size-4" />} Conciliar todas preenchidas</button>
+        </div>
+      )}
       {lines === null ? <Spinner className="size-6" /> : lines.length === 0 ? (
         <p className="text-sm text-stone-500">{view === 'pendente' ? 'Nada a conciliar nesta conta. Importe um extrato para começar.' : 'Nada aqui.'}</p>
       ) : view === 'pendente' && !readOnly ? (
-        <ul className="space-y-2">{lines.map((l) => <LineRow key={l.id + (ruleFor(l)?.id ?? '')} l={l} rule={ruleFor(l)} receivables={receivables} onDone={() => void load()} />)}</ul>
+        <ul className="space-y-2">{lines.map((l) => <LineRow key={l.id + (ruleFor(l)?.id ?? '')} l={l} rule={ruleFor(l)} receivables={receivables} onDone={() => void load()} onDraft={(id, c) => setDrafts((m) => new Map(m).set(id, c))} />)}</ul>
       ) : (
         <ul className="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white text-sm dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900">
           {lines.map((l) => (

@@ -880,4 +880,18 @@ select test.ok((select irpf_value_prev_cents from public.fin_accounts where name
 select test.fails($$insert into public.fin_accounts (name, irpf_year) values ('x', 1800)$$, 'Ano inválido é recusado');
 rollback;
 
+-- Rascunho da conciliação: só o dono grava.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.fin_accounts (id, name) values ('00000000-0000-0000-0000-0000000000f7', 'C');
+insert into public.fin_statement_lines (id, account_id, posted_on, amount_cents, description, fitid) values ('00000000-0000-0000-0000-0000000000f8', '00000000-0000-0000-0000-0000000000f7', '2026-11-01', -100, 'x', 'r1');
+update public.fin_statement_lines set draft = '{"description":"Padaria"}' where id = '00000000-0000-0000-0000-0000000000f8';
+select test.ok((select draft->>'description' from public.fin_statement_lines where id = '00000000-0000-0000-0000-0000000000f8') = 'Padaria', 'Escolhas da conciliação ficam salvas');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+update public.fin_statement_lines set draft = '{"description":"hack"}' where id = '00000000-0000-0000-0000-0000000000f8';
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select test.ok((select draft->>'description' from public.fin_statement_lines where id = '00000000-0000-0000-0000-0000000000f8') = 'Padaria', 'Outra pessoa não mexe no rascunho');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

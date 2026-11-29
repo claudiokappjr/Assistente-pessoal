@@ -20,7 +20,7 @@ export interface Tx {
   category: string | null; category_id: string | null; account_id: string | null; asset_id: string | null; project_id: string | null; debt_id: string | null
   reconciled: boolean; auto_reconciled: boolean; payment_method: string | null; notes: string | null
 }
-export interface StatementLine { id: string; account_id: string; posted_on: string; amount_cents: number; description: string; fitid: string; status: 'pendente' | 'conciliado' | 'ignorado'; transaction_id: string | null }
+export interface StatementLine { id: string; account_id: string; posted_on: string; amount_cents: number; description: string; fitid: string; status: 'pendente' | 'conciliado' | 'ignorado'; transaction_id: string | null; draft: Partial<{ category_id: string; description: string; asset_id: string; asset_entry_kind: string; project_id: string; debt_id: string; learn: boolean }> | null }
 export interface Rule { id: string; pattern: string; kind: 'despesa' | 'receita'; category_id: string | null; description: string | null; asset_id: string | null; asset_entry_kind: string | null; project_id: string | null; debt_id: string | null; auto: boolean; hits: number }
 
 export const ACCOUNT_KINDS: Record<string, string> = { corrente: 'Conta corrente', poupanca: 'Poupança', cartao: 'Cartão de crédito', investimento: 'Conta investimento', carteira: 'Dinheiro / carteira', outro: 'Outra' }
