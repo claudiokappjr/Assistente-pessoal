@@ -5,15 +5,19 @@
 //
 // Segredos (Supabase → Edge Functions → Secrets; nunca no frontend):
 //   WHATSAPP_TOKEN            token de acesso da Meta
-//   WHATSAPP_PHONE_NUMBER_ID  id do número que envia (de teste ou definitivo)
+//   WHATSAPP_PHONE_NUMBER_ID  id do número que envia (reserva: a resposta sai pelo mesmo número que recebeu)
 //   WHATSAPP_APP_SECRET       "Chave secreta do app" (Configurações do app → Básico)
 //   WHATSAPP_VERIFY_TOKEN     senha combinada para ligar o webhook
 //   SITE_URL                  endereço do app (para os links)
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { MAX_TEXT, processMessage } from '../_shared/assistant.ts'
 
 const GRAPH = `https://graph.facebook.com/${Deno.env.get('WHATSAPP_GRAPH_VERSION') ?? 'v25.0'}`
 const SITE = Deno.env.get('SITE_URL') ?? 'https://assistente-pessoal-pink.vercel.app'
+
+// Número (id da Meta) que recebeu a mensagem: a resposta sai por ele.
+const replyFrom = new AsyncLocalStorage<string>()
 
 const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } })
 
@@ -35,7 +39,7 @@ async function validSignature(raw: string, header: string | null) {
 /** Envia para o número como a Meta entregou; se a lista de teste recusar (131030), tenta com/sem o 9. */
 async function send(to: string, payload: Record<string, unknown>) {
   for (const dest of [...new Set([to, replyTo(to), without9(to)])]) {
-    const res = await fetch(`${GRAPH}/${Deno.env.get('WHATSAPP_PHONE_NUMBER_ID')}/messages`, {
+    const res = await fetch(`${GRAPH}/${replyFrom.getStore() ?? Deno.env.get('WHATSAPP_PHONE_NUMBER_ID')}/messages`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${Deno.env.get('WHATSAPP_TOKEN')}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to: dest, ...payload }),
@@ -179,17 +183,17 @@ Deno.serve(async (req) => {
   }
 
   type Status = { status: string; errors?: { code: number; title?: string; message?: string; error_data?: { details?: string } }[] }
-  let payload: { entry?: { changes?: { value?: { messages?: WaMessage[]; statuses?: Status[] } }[] }[] }
+  let payload: { entry?: { changes?: { value?: { messages?: WaMessage[]; statuses?: Status[]; metadata?: { phone_number_id?: string } } }[] }[] }
   try { payload = JSON.parse(raw) } catch { return new Response('Bad request', { status: 400 }) }
   const values = (payload.entry ?? []).flatMap((e) => e.changes ?? []).map((c) => c.value ?? {})
-  const messages = values.flatMap((v) => v.messages ?? [])
+  const messages = values.flatMap((v) => (v.messages ?? []).map((m) => ({ m, phone: v.metadata?.phone_number_id })))
   // Entrega que falhou depois de aceita pela Meta: registra o motivo (sem conteúdo da mensagem).
   for (const st of values.flatMap((v) => v.statuses ?? [])) {
     if (st.status === 'failed') console.error('whatsapp entrega falhou', JSON.stringify(st.errors ?? []).slice(0, 400))
   }
 
   // Responde rápido para a Meta e processa em segundo plano.
-  const work = Promise.all(messages.map((m) => handle(m).catch((e) => console.error('whatsapp handle', e instanceof Error ? e.message : e))))
+  const work = Promise.all(messages.map(({ m, phone }) => (phone ? replyFrom.run(phone, () => handle(m)) : handle(m)).catch((e) => console.error('whatsapp handle', e instanceof Error ? e.message : e))))
   // deno-lint-ignore no-explicit-any
   const rt = (globalThis as any).EdgeRuntime
   if (rt?.waitUntil) rt.waitUntil(work)

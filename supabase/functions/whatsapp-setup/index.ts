@@ -24,7 +24,7 @@ Deno.serve(async (req) => {
   const { data: ok } = await db.rpc('check_setup_token', { _token: req.headers.get('x-setup-token') ?? '', _purpose: 'whatsapp' })
   if (ok !== true) return json({ error: 'Não autorizado' }, 401)
 
-  let b: { action?: string; waba_id?: string } = {}
+  let b: { action?: string; waba_id?: string; phone_id?: string; pin?: string } = {}
   try { b = await req.json() } catch { /* vazio */ }
   const phone = Deno.env.get('WHATSAPP_PHONE_NUMBER_ID')
   const waba = b.waba_id
@@ -46,6 +46,13 @@ Deno.serve(async (req) => {
       override_callback_uri: callback, verify_token: Deno.env.get('WHATSAPP_VERIFY_TOKEN'),
     })
   }
-  if (waba && b.action) out.subscribed_apps_after = await graph(`/${waba}/subscribed_apps`)
+  // Números da conta (para descobrir o id do número novo).
+  if (waba && b.action === 'numbers') out.numbers = await graph(`/${waba}/phone_numbers?fields=id,display_phone_number,verified_name,status,code_verification_status,name_status,platform_type`)
+  // Registra um número na API (depois de verificado por SMS/ligação). PIN de 6 dígitos = verificação em duas etapas.
+  if (b.action === 'register' && b.phone_id && /^\d{6}$/.test(b.pin ?? '')) {
+    out.register = await graph(`/${b.phone_id}/register`, 'POST', { messaging_product: 'whatsapp', pin: b.pin })
+    out.phone_after = await graph(`/${b.phone_id}?fields=display_phone_number,verified_name,status,name_status,platform_type`)
+  }
+  if (waba && b.action && b.action !== 'numbers') out.subscribed_apps_after = await graph(`/${waba}/subscribed_apps`)
   return json(out)
 })
