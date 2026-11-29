@@ -1,4 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "rewrites": [{ "source": "/((?!assets/|icon.svg|manifest.webmanifest).*)", "destination": "/index.html" }]
+  "rewrites": [{ "source": "/((?!assets/|icon.svg|manifest.webmanifest|version.json).*)", "destination": "/index.html" }],
+  "headers": [
+    { "source": "/version.json", "headers": [{ "key": "Cache-Control", "value": "no-store" }] },
+    { "source": "/((?!assets/).*)", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }
+  ]
 }

@@ -3,6 +3,7 @@ import {
   LayoutGrid, Link2, LogOut, Menu, MessageCircle, Moon, ScrollText, Settings, Shield, Sparkles, UserPlus, Users, Wallet, X,
   type LucideIcon,
 } from 'lucide-react'
+import { UpdateButton } from './UpdateButton'
 import { useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
@@ -138,6 +139,7 @@ export function AppLayout({ area }: { area: Area }) {
           <div className="truncate text-xs text-stone-500">{session?.user.email}</div>
         </div>
         <ThemeToggle />
+        <span className="hidden lg:inline"><UpdateButton /></span>
         <button className="btn-ghost !p-2" onClick={() => void signOut()} aria-label="Sair" title="Sair"><LogOut className="size-5" /></button>
       </div>
     </div>
@@ -160,7 +162,7 @@ export function AppLayout({ area }: { area: Area }) {
         <header className="sticky top-0 z-30 flex items-center justify-between border-b border-stone-200 bg-sand-100/90 px-4 py-3 backdrop-blur lg:hidden dark:border-stone-800 dark:bg-stone-950/90">
           <button className="btn-ghost !p-2" onClick={() => setOpen(true)} aria-label="Abrir menu"><Menu className="size-5" /></button>
           <Logo compact />
-          <span className="text-xs font-medium text-stone-500">{AREA_LABEL[area]}</span>
+          <span className="flex items-center gap-1"><span className="text-xs font-medium text-stone-500">{AREA_LABEL[area]}</span><UpdateButton /></span>
         </header>
 
         <main key={location.pathname} className="mx-auto w-full max-w-5xl flex-1 px-4 pb-28 pt-6 md:px-8 lg:pb-12 lg:pt-10">
