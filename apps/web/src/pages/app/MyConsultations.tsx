@@ -42,7 +42,7 @@ export function MyConsultationsPage() {
   const [error, setError] = useState('')
   const load = useCallback(async () => {
     const [a, b, c] = await Promise.all([
-      supabase.rpc('my_appointments'), supabase.rpc('my_credit_balances'),
+      supabase.rpc('my_consultations'), supabase.rpc('my_credit_balances'),
       supabase.from('client_credits').select('id, owner_id, kind, quantity, amount_cents, paid, created_at').order('created_at', { ascending: false }).limit(200),
     ])
     setRows((a.data ?? []) as Appt[]); setBalances((b.data ?? []) as Balance[]); setCredits((c.data ?? []) as CreditRow[])

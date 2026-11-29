@@ -100,7 +100,7 @@ interface MyAppt { id: string; professional_name: string; starts_at: string; dur
 /** Consultas marcadas pelo profissional, vistas pelo paciente. */
 export function MyAppointmentsCard() {
   const [rows, setRows] = useState<MyAppt[] | null>(null)
-  useEffect(() => { void supabase.rpc('my_appointments').then(({ data }) => setRows((data ?? []) as MyAppt[])) }, [])
+  useEffect(() => { void supabase.rpc('my_consultations').then(({ data }) => setRows((data ?? []) as MyAppt[])) }, [])
   const now = Date.now()
   const next = (rows ?? []).filter((a) => a.status === 'agendada' && new Date(a.starts_at).getTime() + a.duration_min * 60_000 > now - 3600_000)
   if (!next.length) return null

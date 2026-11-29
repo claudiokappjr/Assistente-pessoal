@@ -9,16 +9,14 @@ alter table public.pro_appointments
   add column payment_info text check (length(payment_info) <= 2000),
   add column client_confirmed_at timestamptz,
   add constraint pro_appointments_credito_cliente check (billing_mode <> 'credito' or client_id is not null);
-alter table public.pro_appointments drop constraint pro_appointments_payment_status_check;
-alter table public.pro_appointments add constraint pro_appointments_payment_status_check
-  check (payment_status in ('pendente', 'pago', 'isento', 'credito'));
+-- No modo crédito a consulta não gera cobrança avulsa: fica como "isento" (o valor entra na venda do pacote).
 
 create or replace function private.pro_appointment_payment()
 returns trigger language plpgsql set search_path = '' as $$
 begin
   if new.billing_mode = 'credito' then
-    new.payment_status := 'credito';
-  elsif new.payment_status = 'credito' then
+    new.payment_status := 'isento';
+  elsif tg_op = 'UPDATE' and old.billing_mode = 'credito' and new.payment_status = 'isento' then
     new.payment_status := 'pendente';
   end if;
   if new.payment_status = 'pago' then
@@ -95,8 +93,7 @@ create trigger pro_appointment_credit_usage after insert or update of status, bi
 revoke execute on function private.credit_usage from public, anon, authenticated;
 
 -- ---------------------------------------------------------------- visão do paciente
-drop function public.my_appointments();
-create function public.my_appointments()
+create or replace function public.my_consultations()
 returns table (id uuid, professional_id uuid, professional_name text, starts_at timestamptz, duration_min int, mode text, status text,
                billing_mode text, price_cents int, payment_status text, paid_on date, payment_request text, payment_info text,
                pix_key text, pix_holder text, instructions text, client_confirmed_at timestamptz)
@@ -112,8 +109,8 @@ language sql stable security definer set search_path = '' as $$
      and a.starts_at > now() - interval '400 days'
    order by a.starts_at
 $$;
-revoke execute on function public.my_appointments from public, anon;
-grant execute on function public.my_appointments to authenticated;
+revoke execute on function public.my_consultations from public, anon;
+grant execute on function public.my_consultations to authenticated;
 
 -- Saldo de créditos do paciente por profissional.
 create or replace function public.my_credit_balances()
