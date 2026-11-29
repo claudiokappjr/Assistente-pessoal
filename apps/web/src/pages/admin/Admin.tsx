@@ -3,8 +3,8 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { useAuth } from '../../auth/AuthProvider'
 import { Alert, EmptyState, PageHeader, Spinner, Stat } from '../../components/ui'
 import { formatDate, formatDateTime, roleLabel } from '../../lib/format'
-import { errorMessage, supabase } from '../../lib/supabase'
-import { AccessLink, AccessLinkButton, ProPlanPicker } from '../../components/plans'
+import { callFunction, errorMessage, supabase } from '../../lib/supabase'
+import { AccessLink, AccessLinkButton, ProPlanPicker, SetPasswordButton } from '../../components/plans'
 import { STATUS_LABEL, type AdminUser, type AuditLog, type Module, type Plan, type SubscriptionStatus } from '../../lib/types'
 
 export function AdminDashboardPage() {
@@ -102,20 +102,19 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [link, setLink] = useState('')
+  const [howAccess, setHowAccess] = useState<'senha' | 'link'>('senha')
+  const [password, setPassword] = useState('')
+  const [done, setDone] = useState(false)
 
   async function submit(e: FormEvent) {
     e.preventDefault()
     setBusy(true); setError('')
-    const { data, error } = await supabase.functions.invoke('manage-users', {
-      body: { mode: 'admin', email, full_name: name, account_type: kind, plan_key: planKey, pro_modules: mods },
+    const { data, error } = await callFunction<{ action_link: string }>('manage-users', {
+      mode: 'admin', email, full_name: name, account_type: kind, plan_key: planKey, pro_modules: mods, password: howAccess === 'senha' ? password : undefined,
     })
     setBusy(false)
-    if (error) {
-      let detail = errorMessage(error)
-      try { detail = (await (error as { context?: Response }).context?.json())?.error ?? detail } catch { /* sem corpo */ }
-      return setError(detail)
-    }
-    setLink(data.action_link)
+    if (error || !data) return setError(error ?? 'Falha ao criar conta')
+    if (data.action_link) setLink(data.action_link); else setDone(true)
     onCreated()
   }
 
@@ -126,7 +125,13 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
           <h2 className="font-display text-xl font-semibold">Criar usuário (cortesia)</h2>
           <button type="button" className="btn-ghost !p-2" onClick={onClose} aria-label="Fechar"><X className="size-5" /></button>
         </div>
-        {link ? <AccessLink link={link} name={name} /> : (
+        {done ? (
+          <div className="space-y-3 text-sm">
+            <Alert kind="success">Conta criada e pronta. {name.split(' ')[0]} já pode entrar com o e-mail <b>{email}</b> e a senha que você definiu.</Alert>
+            <p className="text-xs text-stone-500">Envie a senha por um canal seguro. A pessoa pode trocar depois em Configurações → Alterar senha.</p>
+            <button type="button" className="btn-primary w-full" onClick={onClose}>Fechar</button>
+          </div>
+        ) : link ? <AccessLink link={link} name={name} /> : (
           <div className="space-y-4">
             <div className="grid grid-cols-2 gap-2">
               {(['user', 'professional'] as const).map((k) => (
@@ -138,7 +143,15 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
             <div><label className="label" htmlFor="nm">Nome completo</label><input id="nm" className="input" value={name} onChange={(e) => setName(e.target.value)} required /></div>
             <div><label className="label" htmlFor="em">E-mail</label><input id="em" type="email" className="input" value={email} onChange={(e) => setEmail(e.target.value)} required /></div>
             {kind === 'professional' && <ProPlanPicker planKey={planKey} setPlanKey={setPlanKey} selected={mods} setSelected={setMods} />}
-            <p className="text-xs text-stone-500">A conta já nasce ativa, sem cobrança. Você recebe um link de primeiro acesso para enviar à pessoa.</p>
+            <div>
+              <span className="label">Como a pessoa vai entrar</span>
+              <div className="grid grid-cols-2 gap-2">
+                <button type="button" onClick={() => setHowAccess('senha')} className={`rounded-xl border px-3 py-2 text-sm ${howAccess === 'senha' ? 'border-brand-600 bg-brand-50 font-medium dark:bg-brand-900/30' : 'border-stone-300 dark:border-stone-700'}`}>Eu defino a senha agora</button>
+                <button type="button" onClick={() => setHowAccess('link')} className={`rounded-xl border px-3 py-2 text-sm ${howAccess === 'link' ? 'border-brand-600 bg-brand-50 font-medium dark:bg-brand-900/30' : 'border-stone-300 dark:border-stone-700'}`}>Ela cria por um link</button>
+              </div>
+            </div>
+            {howAccess === 'senha' && <div><label className="label" htmlFor="pw">Senha inicial</label><input id="pw" type="text" autoComplete="new-password" className="input" minLength={8} required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="8+ caracteres, letras e números" /></div>}
+            <p className="text-xs text-stone-500">A conta já nasce ativa, sem cobrança.{howAccess === 'link' ? ' Você recebe um link de primeiro acesso para enviar à pessoa.' : ' A pessoa entra direto com e-mail e senha.'}</p>
             {error && <Alert>{error}</Alert>}
             <button className="btn-primary w-full" disabled={busy}>{busy && <Spinner />} Criar conta</button>
           </div>
@@ -214,6 +227,7 @@ export function AdminUsersPage() {
                   )}
                   <button className="btn-outline !px-2.5 !py-1.5 text-xs" onClick={() => setEditing(u)}><CreditCard className="size-3.5" /> {u.plan_key ? 'Editar plano' : 'Dar plano'}</button>
                   <AccessLinkButton userId={u.id} name={u.full_name ?? u.email} reset={Boolean(u.last_sign_in_at)} />
+                  {!u.last_sign_in_at && <SetPasswordButton userId={u.id} name={u.full_name ?? u.email} />}
                   {isPro && (u.professional_approved
                     ? <button className="btn-ghost !px-2.5 !py-1.5 text-xs" onClick={() => void run(supabase.rpc('admin_approve_professional', { _user: u.id, _approve: false }))}><CircleDashed className="size-3.5" /> Suspender registro</button>
                     : <button className="btn-outline !px-2.5 !py-1.5 text-xs" onClick={() => void run(supabase.rpc('admin_approve_professional', { _user: u.id, _approve: true }))}><BadgeCheck className="size-3.5" /> Aprovar registro</button>)}

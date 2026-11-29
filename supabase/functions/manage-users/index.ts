@@ -16,12 +16,16 @@ const json = (body: unknown, status = 200) =>
 
 const SITE_URL = Deno.env.get('SITE_URL') ?? 'https://assistente-pessoal-pink.vercel.app'
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const passwordProblem = (p?: string) =>
+  !p || p.length < 8 ? 'A senha precisa ter pelo menos 8 caracteres.' : p.length > 72 ? 'Senha longa demais (máx. 72).' : !/[A-Za-z]/.test(p) || !/\d/.test(p) ? 'Use letras e números na senha.' : null
 
 interface Body {
   user_id?: string
   email?: string
   full_name?: string
-  mode?: 'admin' | 'professional' | 'access_link'
+  mode?: 'admin' | 'professional' | 'access_link' | 'set_password'
+  /** Admin: senha definida direto (conta nova, que ainda não entrou). */
+  password?: string
   account_type?: 'user' | 'professional'
   plan_key?: string
   pro_modules?: string[]
@@ -42,6 +46,24 @@ Deno.serve(async (req) => {
 
   let body: Body
   try { body = await req.json() } catch { return json({ error: 'Corpo inválido' }, 400) }
+
+  // ------------------------------------------------------------ Admin define a senha direto
+  // Só para conta que ainda não entrou: assim o admin nunca assume uma conta em uso
+  // (que pode ter dados de saúde). Conta em uso: só link de redefinição.
+  if (body.mode === 'set_password') {
+    const { data: r } = await db.from('user_roles').select('role').eq('user_id', caller.id)
+    if (!(r ?? []).some((x) => x.role === 'admin')) return json({ error: 'Acesso negado' }, 403)
+    if (!body.user_id) return json({ error: 'Usuário não informado' }, 400)
+    const pwErr = passwordProblem(body.password)
+    if (pwErr) return json({ error: pwErr }, 400)
+    const { data: target, error: uErr } = await db.auth.admin.getUserById(body.user_id)
+    if (uErr || !target?.user) return json({ error: 'Usuário não encontrado' }, 404)
+    if (target.user.last_sign_in_at) return json({ error: 'Esta pessoa já entrou na conta, então só ela pode trocar a senha. Gere um "Link para redefinir senha" e envie a ela.' }, 409)
+    const { error } = await db.auth.admin.updateUserById(body.user_id, { password: body.password, email_confirm: true })
+    if (error) return json({ error: error.message }, 400)
+    await db.from('audit_logs').insert({ actor_id: caller.id, subject_id: body.user_id, action: 'set_password', table_name: 'auth.users', record_id: body.user_id, changes: { motivo: 'senha inicial definida pelo administrador' } })
+    return json({ ok: true })
+  }
 
   // ------------------------------------------------------------ Link de acesso (conta existente)
   // Gera link para criar/redefinir senha sem depender de e-mail.
@@ -113,7 +135,17 @@ Deno.serve(async (req) => {
     const proModules = (body.pro_modules ?? []).filter((m) => validMods.has(m))
 
     let created
-    try { created = await createWithLink() } catch (e) { return json({ error: (e as Error).message }, 400) }
+    if (body.password) {
+      // Admin já define a senha: a conta nasce pronta para entrar, sem link.
+      const pwErr = passwordProblem(body.password)
+      if (pwErr) return json({ error: pwErr }, 400)
+      const { data, error } = await db.auth.admin.createUser({ email, password: body.password, email_confirm: true, user_metadata: { full_name: fullName } })
+      if (error || !data?.user) return json({ error: error?.message ?? 'Falha ao criar conta' }, 400)
+      created = { userId: data.user.id, link: '' }
+      await db.from('audit_logs').insert({ actor_id: caller.id, subject_id: data.user.id, action: 'set_password', table_name: 'auth.users', record_id: data.user.id, changes: { motivo: 'conta criada pelo administrador com senha inicial' } })
+    } else {
+      try { created = await createWithLink() } catch (e) { return json({ error: (e as Error).message }, 400) }
+    }
 
     const { error: subErr } = await db.from('subscriptions').insert({
       user_id: created.userId, plan_id: plan.id, status: 'active', source: 'admin',

@@ -1,6 +1,6 @@
 import { Check, Copy, KeyRound, MessageCircle } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { errorMessage, supabase } from '../lib/supabase'
+import { callFunction, supabase } from '../lib/supabase'
 import type { Module, Plan } from '../lib/types'
 import { money } from '../modules/config'
 
@@ -91,13 +91,9 @@ export function AccessLinkButton({ userId, name, reset = false, className = 'btn
   async function generate() {
     if (reset && !confirm(`Gerar link para ${name} redefinir a senha? Isso fica registrado na auditoria e no histórico da pessoa. Envie o link só para ela.`)) return
     setBusy(true); setError(''); setLink('')
-    const { data, error } = await supabase.functions.invoke('manage-users', { body: { mode: 'access_link', user_id: userId } })
+    const { data, error } = await callFunction<{ action_link: string }>('manage-users', { mode: 'access_link', user_id: userId })
     setBusy(false)
-    if (error) {
-      let detail = errorMessage(error)
-      try { detail = (await (error as { context?: Response }).context?.json())?.error ?? detail } catch { /* sem corpo */ }
-      return setError(detail)
-    }
+    if (error || !data) return setError(error ?? 'Falha ao gerar o link')
     setLink(data.action_link)
   }
   return (
@@ -106,6 +102,44 @@ export function AccessLinkButton({ userId, name, reset = false, className = 'btn
       {(link || error) && (
         <div className="basis-full">
           {error ? <p className="mt-2 text-xs text-red-700 dark:text-red-400">{error}</p> : <div className="mt-2"><AccessLink link={link} name={name} /></div>}
+        </div>
+      )}
+    </>
+  )
+}
+
+/** Admin define a senha inicial de uma conta que ainda não entrou (sem precisar de link). */
+export function SetPasswordButton({ userId, name }: { userId: string; name: string }) {
+  const [open, setOpen] = useState(false)
+  const [pw, setPw] = useState('')
+  const [show, setShow] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [done, setDone] = useState(false)
+  async function save() {
+    setBusy(true); setError('')
+    const { error } = await callFunction('manage-users', { mode: 'set_password', user_id: userId, password: pw })
+    setBusy(false)
+    if (error) return setError(error)
+    setDone(true)
+  }
+  return (
+    <>
+      <button type="button" className="btn-outline !px-2.5 !py-1.5 text-xs" onClick={() => { setOpen(!open); setDone(false); setError('') }}><KeyRound className="size-3.5" /> Definir senha</button>
+      {open && (
+        <div className="basis-full">
+          <div className="mt-2 rounded-xl border border-stone-200 p-3 dark:border-stone-700">
+            {done ? <p className="text-sm text-emerald-700 dark:text-emerald-400">Senha definida. Envie a {name.split(' ')[0]} o e-mail e a senha; ela já pode entrar (e pode trocar depois em Configurações).</p> : (
+              <>
+                <div className="flex gap-2">
+                  <input className="input !py-1.5" type={show ? 'text' : 'password'} autoComplete="new-password" placeholder="Senha (8+ letras e números)" value={pw} onChange={(e) => setPw(e.target.value)} />
+                  <button type="button" className="btn-ghost !px-2 text-xs" onClick={() => setShow(!show)}>{show ? 'Ocultar' : 'Mostrar'}</button>
+                  <button type="button" className="btn-primary !px-3 !py-1.5 text-xs" disabled={busy || pw.length < 8} onClick={() => void save()}>Salvar</button>
+                </div>
+                {error && <p className="mt-2 text-xs text-red-700 dark:text-red-400">{error}</p>}
+              </>
+            )}
+          </div>
         </div>
       )}
     </>

@@ -4,7 +4,7 @@ import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'rea
 import { useAuth } from '../../auth/AuthProvider'
 import { Alert, EmptyState, PageHeader, Spinner, Stat } from '../../components/ui'
 import { formatDate } from '../../lib/format'
-import { errorMessage, supabase } from '../../lib/supabase'
+import { callFunction, errorMessage, supabase } from '../../lib/supabase'
 import type { Consent, Link, Module, ProfessionalProfile, Profile, Specialty } from '../../lib/types'
 import { MODULES } from '../../modules/config'
 import { AccessLink, AccessLinkButton, ProPlanPicker } from '../../components/plans'
@@ -203,13 +203,9 @@ export function ProClientsPage() {
   async function invite(e: FormEvent) {
     e.preventDefault()
     setBusy(true); setMsg(null); setLink('')
-    const { data, error } = await supabase.functions.invoke('manage-users', { body: { mode: 'professional', email, full_name: clientName, modules: chosen } })
+    const { data, error } = await callFunction<{ requested?: number; existed?: boolean; action_link: string }>('manage-users', { mode: 'professional', email, full_name: clientName, modules: chosen })
     setBusy(false)
-    if (error) {
-      let detail = errorMessage(error)
-      try { detail = (await (error as { context?: Response }).context?.json())?.error ?? detail } catch { /* sem corpo */ }
-      return setMsg({ kind: 'error', text: detail })
-    }
+    if (error || !data) return setMsg({ kind: 'error', text: error ?? 'Falha ao cadastrar' })
     const asked = data.requested ? ` Pedido de acesso a ${data.requested} módulo(s) enviado: ela libera em "Meus profissionais".` : ''
     if (data.existed) setMsg({ kind: 'success', text: `Essa pessoa já tinha conta: o convite aparece para ela em "Meus profissionais".${asked}` })
     else { setLink(data.action_link); setLinkName(clientName); if (asked) setMsg({ kind: 'success', text: asked.trim() }) }

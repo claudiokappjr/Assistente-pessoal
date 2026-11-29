@@ -28,3 +28,25 @@ export function errorMessage(err: unknown): string {
   for (const [re, msg] of map) if (re.test(raw)) return msg
   return raw
 }
+
+/**
+ * Chama uma função do servidor com a sessão sempre válida: se o login estiver
+ * velho (app aberto há muito tempo), renova e tenta de novo. Devolve o erro já em português.
+ */
+export async function callFunction<T = Record<string, unknown>>(name: string, body: unknown): Promise<{ data: T | null; error: string | null }> {
+  const invoke = async () => {
+    const { data: s } = await supabase.auth.getSession()
+    return supabase.functions.invoke(name, { body: body as Record<string, unknown>, headers: s.session ? { Authorization: `Bearer ${s.session.access_token}` } : undefined })
+  }
+  let { data, error } = await invoke()
+  if (error && (error as { context?: Response }).context?.status === 401) {
+    await supabase.auth.refreshSession()
+    ;({ data, error } = await invoke())
+  }
+  if (!error) return { data: data as T, error: null }
+  const ctx = (error as { context?: Response }).context
+  let detail = errorMessage(error)
+  try { detail = (await ctx?.json())?.error ?? detail } catch { /* sem corpo */ }
+  if (ctx?.status === 401) detail = 'Sua sessão expirou. Saia e entre de novo no app.'
+  return { data: null, error: detail }
+}
