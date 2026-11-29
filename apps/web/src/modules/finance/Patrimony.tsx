@@ -1,4 +1,4 @@
-import { Building2, ChevronRight, FileText, FolderKanban, Landmark, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Building2, FileText, FolderKanban, Landmark, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Alert, EmptyState, Spinner } from '../../components/ui'
 import { errorMessage, supabase } from '../../lib/supabase'
@@ -6,7 +6,7 @@ import { money, todayISO } from '../config'
 import { useCountUp, useShown } from '../wellness/charts'
 import { Modal, useFin } from './data'
 import {
-  ASSET_GROUPS, ASSET_KIND_LABEL, br, centsToInput, DEBT_KINDS, ENTRY_KINDS, groupOf, parseMoney, position, QTY_KINDS,
+  ACCOUNT_KINDS, ASSET_GROUPS, ASSET_KIND_LABEL, br, centsToInput, DEBT_KINDS, ENTRY_KINDS, groupOf, parseMoney, position, QTY_KINDS,
   type Asset, type AssetEntry, type Debt, type Project, type Tx,
 } from './lib'
 
@@ -143,6 +143,12 @@ function AssetDetail({ asset, onClose, onEdit }: { asset: Asset; onClose: () => 
 // ------------------------------------------------------------------ importar IRPF
 interface IrpfAsset { group_code: string | null; item_code: string | null; kind: string; name: string; description: string | null; value_prev_cents: number; value_cents: number; identifier: string | null }
 interface IrpfDebt { code: string | null; kind: string; name: string; creditor: string | null; description: string | null; value_prev_cents: number; value_cents: number }
+/** Itens da declaração que viram conta bancária (conta corrente, poupança, CDB/renda fixa ligada ao banco). */
+const isAccountKind = (k: string) => k === 'conta_saldo' || k === 'renda_fixa'
+const accountKindFor = (a: { kind: string; name: string; description: string | null }) =>
+  a.kind === 'renda_fixa' ? 'investimento' : /poupan/i.test(`${a.name} ${a.description ?? ''}`) ? 'poupanca' : 'corrente'
+const bankFrom = (t: string) => t.split(/\s[-–]\s/)[0].trim().slice(0, 60) || null
+
 function IrpfImport({ onClose }: { onClose: () => void }) {
   const { owner, reload } = useFin()
   const input = useRef<HTMLInputElement>(null)
@@ -150,6 +156,7 @@ function IrpfImport({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('')
   const [data, setData] = useState<{ calendar_year: string | null; assets: IrpfAsset[]; debts: IrpfDebt[] } | null>(null)
   const [pick, setPick] = useState<Set<string>>(new Set())
+  const [openingYear, setOpeningYear] = useState<number | null>(null)
   async function read(file: File) {
     setError(''); setBusy('Lendo a declaração com a IA… (pode levar 1 a 2 minutos)')
     try {
@@ -159,32 +166,51 @@ function IrpfImport({ onClose }: { onClose: () => void }) {
       const { data: d, error } = await supabase.functions.invoke('finance-doc-parse', { body: { path, kind: 'irpf' } })
       if (error) { let m = 'Não consegui ler a declaração.'; try { m = (await (error as { context?: Response }).context?.json())?.error ?? m } catch { /* */ } throw new Error(m) }
       setData(d)
+      setOpeningYear(Number(d.calendar_year) || new Date().getFullYear() - 1)
       setPick(new Set([...d.assets.map((_: unknown, i: number) => `a${i}`), ...d.debts.map((_: unknown, i: number) => `d${i}`)]))
     } catch (e) { setError(e instanceof Error ? e.message : String(e)) } finally { setBusy('') }
   }
+  const year = data?.calendar_year && /^\d{4}$/.test(data.calendar_year) ? Number(data.calendar_year) : new Date().getFullYear() - 1
   async function save() {
     if (!data) return
-    setBusy('Salvando…')
-    const year = data.calendar_year && /^\d{4}$/.test(data.calendar_year) ? data.calendar_year : String(new Date().getFullYear() - 1)
-    const date = `${year}-12-31`
+    setBusy('Salvando…'); setError('')
+    const oy = openingYear ?? year
     for (const [i, a] of data.assets.entries()) {
       if (!pick.has(`a${i}`)) continue
+      const irpf = { irpf_year: year, irpf_value_prev_cents: a.value_prev_cents, irpf_value_cents: a.value_cents, irpf_code: [a.group_code, a.item_code].filter(Boolean).join('-') || null }
+      if (isAccountKind(a.kind)) {
+        const opening = oy === year ? a.value_cents : a.value_prev_cents
+        const { error } = await supabase.from('fin_accounts').insert({
+          name: a.name.slice(0, 80), kind: accountKindFor(a), bank: bankFrom(a.name), account_ref: a.identifier?.slice(0, 40) ?? null,
+          opening_balance_cents: opening, opening_on: `${oy}-12-31`, archived: a.value_cents === 0 && opening === 0, notes: a.description, ...irpf,
+        })
+        if (error) { setBusy(''); return setError(errorMessage(error)) }
+        continue
+      }
       const { data: row, error } = await supabase.from('fin_assets').insert({
-        name: a.name.slice(0, 160), kind: a.kind, irpf_code: [a.group_code, a.item_code].filter(Boolean).join('-') || null,
-        irpf_value_prev_cents: a.value_prev_cents, irpf_value_cents: a.value_cents, notes: a.description,
-        details: a.identifier ? { identificador: a.identifier } : {}, status: a.value_cents > 0 ? 'ativo' : 'vendido',
+        name: a.name.slice(0, 160), kind: a.kind, notes: a.description, details: a.identifier ? { identificador: a.identifier } : {},
+        status: a.value_cents > 0 ? 'ativo' : 'vendido', ...irpf,
       }).select('id').single()
       if (error) { setBusy(''); return setError(errorMessage(error)) }
       const cost = a.value_cents || a.value_prev_cents
-      if (cost > 0) await supabase.from('fin_asset_entries').insert({ asset_id: row.id, kind: 'compra', entry_on: date, amount_cents: cost, notes: `Saldo da declaração ${Number(year) + 1} (custo pelo IR)` })
+      if (cost > 0) await supabase.from('fin_asset_entries').insert({ asset_id: row.id, kind: 'compra', entry_on: `${year}-12-31`, amount_cents: cost, notes: `Saldo da declaração ${year + 1} (custo pelo IR)` })
     }
     for (const [i, d] of data.debts.entries()) {
-      if (!pick.has(`d${i}`) || d.value_cents <= 0) continue
-      await supabase.from('fin_debts').insert({ name: d.name.slice(0, 120), kind: d.kind, creditor: d.creditor, principal_cents: d.value_cents, started_on: date, notes: `Saldo devedor em 31/12/${year} pela declaração. ${d.description ?? ''}`.trim() })
+      if (!pick.has(`d${i}`) || (d.value_cents <= 0 && d.value_prev_cents <= 0)) continue
+      await supabase.from('fin_debts').insert({
+        name: d.name.slice(0, 120), kind: d.kind, creditor: d.creditor, principal_cents: d.value_cents, started_on: `${year}-12-31`,
+        status: d.value_cents > 0 ? 'ativa' : 'quitada', irpf_year: year, irpf_value_prev_cents: d.value_prev_cents, irpf_value_cents: d.value_cents,
+        notes: `Saldo devedor em 31/12/${year} pela declaração. ${d.description ?? ''}`.trim(),
+      })
     }
     await reload(); setBusy(''); onClose()
   }
   const toggle = (k: string) => setPick((s) => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n })
+  const sections = data ? [
+    { title: 'Contas e aplicações → vão para Contas bancárias', items: data.assets.map((a, i) => ({ a, i })).filter(({ a }) => isAccountKind(a.kind)) },
+    { title: 'Ações', items: data.assets.map((a, i) => ({ a, i })).filter(({ a }) => a.kind === 'acoes') },
+    { title: 'Demais bens', items: data.assets.map((a, i) => ({ a, i })).filter(({ a }) => !isAccountKind(a.kind) && a.kind !== 'acoes') },
+  ] : []
   return (
     <Modal title="Importar da declaração do IR" onClose={onClose} wide>
       <input ref={input} type="file" accept=".pdf" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void read(f); e.target.value = '' }} />
@@ -193,31 +219,44 @@ function IrpfImport({ onClose }: { onClose: () => void }) {
           <button className="flex w-full flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-stone-300 p-6 text-center hover:border-brand-400 dark:border-stone-700" disabled={!!busy} onClick={() => input.current?.click()}>
             {busy ? <Spinner className="size-6" /> : <FileText className="size-7 text-brand-600" />}
             <span className="font-medium">{busy || 'Escolher o PDF da declaração'}</span>
-            <span className="text-xs text-stone-500">O PDF completo que o programa do IR gera (ou o recibo + declaração)</span>
+            <span className="text-xs text-stone-500">O PDF completo que o programa do IR gera</span>
           </button>
-          <p className="text-xs text-stone-500">A IA lê as fichas <b>Bens e Direitos</b> e <b>Dívidas e Ônus</b>. Você confere tudo antes de salvar. O arquivo é apagado logo depois da leitura.</p>
+          <p className="text-xs text-stone-500">A IA lê <b>Bens e Direitos</b> e <b>Dívidas e Ônus</b>. Contas e aplicações viram contas bancárias; o resto vira bem do patrimônio. Você confere antes de salvar e o arquivo é apagado logo depois.</p>
         </div>
       ) : (
         <div className="space-y-4">
-          <p className="text-sm">Ano-calendário <b>{data.calendar_year ?? '?'}</b>. Desmarque o que não quiser trazer. O valor em 31/12 entra como <b>custo</b> do bem (é o custo pelo IR).</p>
-          <div>
-            <h3 className="mb-1 text-sm font-semibold">Bens e direitos ({data.assets.length})</h3>
-            <ul className="max-h-72 divide-y divide-stone-100 overflow-y-auto rounded-xl border border-stone-200 text-sm dark:divide-stone-800 dark:border-stone-800">
-              {data.assets.map((a, i) => (
-                <li key={i} className="flex items-start gap-2 px-3 py-2">
-                  <input type="checkbox" className="mt-1" checked={pick.has(`a${i}`)} onChange={() => toggle(`a${i}`)} />
-                  <span className="min-w-0 flex-1"><b>{a.name}</b> <span className="text-xs text-stone-500">· {ASSET_KIND_LABEL[a.kind] ?? a.kind} · {[a.group_code, a.item_code].filter(Boolean).join('-')}</span><br /><span className="line-clamp-2 text-xs text-stone-500">{a.description}</span></span>
-                  <span className="shrink-0 text-right tabular-nums">{money(a.value_cents)}<br /><span className="text-[10px] text-stone-400">antes {money(a.value_prev_cents)}</span></span>
-                </li>
-              ))}
-            </ul>
+          <div className="rounded-2xl bg-stone-50 p-3 text-sm dark:bg-stone-800/50">
+            <p>Declaração do ano-calendário <b>{year}</b>: traz os valores de <b>31/12/{year - 1}</b> e <b>31/12/{year}</b>.</p>
+            <div className="mt-2 flex flex-wrap items-center gap-3"><span>Saldo inicial das contas em:</span>
+              {[year - 1, year].map((y) => <label key={y} className="flex items-center gap-1.5"><input type="radio" checked={openingYear === y} onChange={() => setOpeningYear(y)} /> 31/12/{y}</label>)}</div>
+            <p className="mt-1 text-xs text-stone-500">Os lançamentos do extrato depois dessa data atualizam o saldo de hoje.</p>
           </div>
+          {sections.filter((s) => s.items.length).map((s) => (
+            <div key={s.title}>
+              <h3 className="mb-1 text-sm font-semibold">{s.title} ({s.items.length})</h3>
+              <div className="overflow-x-auto rounded-xl border border-stone-200 dark:border-stone-800">
+                <table className="w-full min-w-[520px] text-sm">
+                  <thead><tr className="text-left text-xs text-stone-500"><th className="w-8 px-2 py-1.5" /><th className="px-2 py-1.5">Item</th><th className="px-2 py-1.5 text-right">31/12/{year - 1}</th><th className="px-2 py-1.5 text-right">31/12/{year}</th></tr></thead>
+                  <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+                    {s.items.map(({ a, i }) => (
+                      <tr key={i}>
+                        <td className="px-2 py-1.5"><input type="checkbox" checked={pick.has(`a${i}`)} onChange={() => toggle(`a${i}`)} /></td>
+                        <td className="px-2 py-1.5"><b>{a.name}</b> <span className="text-xs text-stone-500">· {isAccountKind(a.kind) ? (a.kind === 'renda_fixa' ? 'conta investimento' : 'conta') : ASSET_KIND_LABEL[a.kind]}</span></td>
+                        <td className="px-2 py-1.5 text-right tabular-nums text-stone-500">{money(a.value_prev_cents)}</td>
+                        <td className="px-2 py-1.5 text-right tabular-nums">{money(a.value_cents)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ))}
           {data.debts.length > 0 && (
             <div>
               <h3 className="mb-1 text-sm font-semibold">Dívidas ({data.debts.length})</h3>
               <ul className="divide-y divide-stone-100 rounded-xl border border-stone-200 text-sm dark:divide-stone-800 dark:border-stone-800">
                 {data.debts.map((d, i) => (
-                  <li key={i} className="flex items-center gap-2 px-3 py-2"><input type="checkbox" checked={pick.has(`d${i}`)} onChange={() => toggle(`d${i}`)} /><span className="flex-1">{d.name} <span className="text-xs text-stone-500">· {DEBT_KINDS[d.kind]}</span></span><span className="tabular-nums">{money(d.value_cents)}</span></li>
+                  <li key={i} className="flex items-center gap-2 px-3 py-2"><input type="checkbox" checked={pick.has(`d${i}`)} onChange={() => toggle(`d${i}`)} /><span className="flex-1">{d.name} <span className="text-xs text-stone-500">· {DEBT_KINDS[d.kind]}</span></span><span className="tabular-nums text-stone-500">{money(d.value_prev_cents)}</span><span className="w-28 text-right tabular-nums">{money(d.value_cents)}</span></li>
                 ))}
               </ul>
             </div>
@@ -231,35 +270,139 @@ function IrpfImport({ onClose }: { onClose: () => void }) {
   )
 }
 
-// ------------------------------------------------------------------ aba Patrimônio
+// ------------------------------------------------------------------ mover contas importadas como bens para "Contas"
+function MoveAccountsBanner() {
+  const { assets, reload } = useFin()
+  const list = assets.filter((a) => a.irpf_code && isAccountKind(a.kind))
+  const year = Math.max(0, ...list.map((a) => a.irpf_year ?? 0)) || new Date().getFullYear() - 1
+  const [oy, setOy] = useState(year)
+  const [busy, setBusy] = useState(false)
+  if (!list.length) return null
+  async function move() {
+    setBusy(true)
+    for (const a of list) {
+      const y = a.irpf_year ?? year
+      const opening = oy === y ? (a.irpf_value_cents ?? 0) : (a.irpf_value_prev_cents ?? 0)
+      const { error } = await supabase.from('fin_accounts').insert({
+        name: a.name.slice(0, 80), kind: accountKindFor({ kind: a.kind, name: a.name, description: a.notes }), bank: bankFrom(a.name),
+        account_ref: a.details?.identificador?.slice(0, 40) ?? null, opening_balance_cents: opening, opening_on: `${oy}-12-31`,
+        archived: (a.irpf_value_cents ?? 0) === 0 && opening === 0, notes: a.notes,
+        irpf_year: y, irpf_value_prev_cents: a.irpf_value_prev_cents, irpf_value_cents: a.irpf_value_cents, irpf_code: a.irpf_code,
+      })
+      if (!error) await supabase.from('fin_assets').delete().eq('id', a.id)
+    }
+    await reload(); setBusy(false)
+  }
+  return (
+    <div className="rounded-2xl border border-sky-200 bg-sky-50 p-3 text-sm dark:border-sky-900 dark:bg-sky-950/30">
+      <p><b>{list.length}</b> conta(s) e aplicação(ões) da declaração estão como bens. Mover para <b>Contas bancárias</b> (o extrato passa a atualizar o saldo)?</p>
+      <div className="mt-2 flex flex-wrap items-center gap-3"><span>Saldo inicial em:</span>
+        {[year - 1, year].map((y) => <label key={y} className="flex items-center gap-1.5"><input type="radio" checked={oy === y} onChange={() => setOy(y)} /> 31/12/{y}</label>)}
+        <button className="btn-primary ml-auto !py-1.5" disabled={busy} onClick={() => void move()}>{busy ? <Spinner /> : null} Mover para Contas</button></div>
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ aporte / venda rápidos
+function QuickEntry({ asset, kind, onClose }: { asset: Asset; kind: 'compra' | 'venda'; onClose: () => void }) {
+  const { entries, reload } = useFin()
+  const p = position(asset, entries.filter((e) => e.asset_id === asset.id))
+  const qtyKind = QTY_KINDS.has(asset.kind)
+  const [f, setF] = useState({ entry_on: todayISO(), amount: '', quantity: '', fees: '', all: true })
+  const [error, setError] = useState('')
+  async function save(e: FormEvent) {
+    e.preventDefault(); setError('')
+    const amount = parseMoney(f.amount)
+    if (amount == null) return setError('Informe o valor.')
+    const q = Number(f.quantity.replace(',', '.')) || null
+    const { error } = await supabase.from('fin_asset_entries').insert({ asset_id: asset.id, kind, entry_on: f.entry_on, amount_cents: amount, quantity: q, fees_cents: parseMoney(f.fees) ?? 0 })
+    if (error) return setError(errorMessage(error))
+    const soldAll = kind === 'venda' && (qtyKind ? (q ?? 0) >= p.qty : f.all)
+    if (soldAll) await supabase.from('fin_assets').update({ status: 'vendido' }).eq('id', asset.id)
+    else if (kind === 'compra' && asset.current_value_cents != null) await supabase.from('fin_assets').update({ current_value_cents: asset.current_value_cents + amount, valued_on: todayISO() }).eq('id', asset.id)
+    await reload(); onClose()
+  }
+  const net = (parseMoney(f.amount) ?? 0) - (parseMoney(f.fees) ?? 0)
+  const q = Number(f.quantity.replace(',', '.')) || 0
+  const preview = kind === 'venda' && f.amount ? (qtyKind && q && p.qty ? net - (p.cost / p.qty) * Math.min(q, p.qty) : f.all || net >= p.cost ? net - p.cost : 0) : null
+  return (
+    <Modal title={`${kind === 'compra' ? 'Aporte / compra' : 'Venda'} · ${asset.name}`} onClose={onClose}>
+      <form onSubmit={save} className="space-y-3">
+        <div className="grid grid-cols-2 gap-2">
+          <label className="block"><span className="label">Data</span><input type="date" className="input" value={f.entry_on} onChange={(e) => setF({ ...f, entry_on: e.target.value })} /></label>
+          <label className="block"><span className="label">{kind === 'compra' ? 'Valor investido (R$)' : 'Valor recebido (R$)'}</span><input inputMode="decimal" autoFocus className="input" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} /></label>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          {qtyKind && <label className="block"><span className="label">Quantidade{kind === 'venda' ? ` (tem ${p.qty.toLocaleString('pt-BR')})` : ''}</span><input inputMode="decimal" className="input" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></label>}
+          <label className="block"><span className="label">Taxas (R$)</span><input inputMode="decimal" className="input" value={f.fees} onChange={(e) => setF({ ...f, fees: e.target.value })} placeholder="opcional" /></label>
+        </div>
+        {kind === 'venda' && !qtyKind && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={f.all} onChange={(e) => setF({ ...f, all: e.target.checked })} /> Vendi o bem inteiro</label>}
+        {preview != null && <p className={`rounded-xl px-3 py-2 text-sm ${preview >= 0 ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300' : 'bg-red-50 text-red-800 dark:bg-red-950/40 dark:text-red-300'}`}>{preview >= 0 ? 'Lucro' : 'Prejuízo'} estimado: <b>{money(Math.abs(preview))}</b> (custo {qtyKind && p.avgPrice != null ? `médio ${money(p.avgPrice)}/un.` : money(p.cost)})</p>}
+        {error && <Alert>{error}</Alert>}
+        <button className="btn-primary w-full">Salvar</button>
+      </form>
+    </Modal>
+  )
+}
+
+// ------------------------------------------------------------------ aba Patrimônio (tabela por ano)
 export function AssetsTab() {
-  const { assets, entries, debts, payments, readOnly } = useFin()
+  const { assets, entries, accounts, balances, debts, payments, readOnly } = useFin()
   const shown = useShown(80)
   const [form, setForm] = useState<Asset | 'novo' | null>(null)
   const [detail, setDetail] = useState<Asset | null>(null)
+  const [quick, setQuick] = useState<{ asset: Asset; kind: 'compra' | 'venda' } | null>(null)
   const [irpf, setIrpf] = useState(false)
   const [showSold, setShowSold] = useState(false)
   const pos = useMemo(() => new Map(assets.map((a) => [a.id, position(a, entries.filter((e) => e.asset_id === a.id))])), [assets, entries])
-  const groups = ASSET_GROUPS.map((g) => {
-    const list = assets.filter((a) => groupOf(a.kind).key === g.key && (showSold || a.status === 'ativo'))
-    return { ...g, list, value: list.reduce((s, a) => s + (pos.get(a.id)?.value ?? 0), 0), cost: list.reduce((s, a) => s + (pos.get(a.id)?.cost ?? 0), 0) }
+  const Y = Math.max(0, ...assets.map((a) => a.irpf_year ?? 0), ...accounts.map((a) => a.irpf_year ?? 0), ...debts.map((d) => d.irpf_year ?? 0))
+  const hasYears = Y > 0
+  /** Valor de um item em 31/12/Y-1 e 31/12/Y, pelos dados da declaração. */
+  const yearCols = (it: { irpf_year: number | null; irpf_value_prev_cents: number | null; irpf_value_cents: number | null }): [number | null, number | null] =>
+    it.irpf_year === Y ? [it.irpf_value_prev_cents, it.irpf_value_cents] : it.irpf_year === Y - 1 ? [it.irpf_value_cents, null] : [null, null]
+
+  type Row = { id: string; name: string; sub: string; prev: number | null; year: number | null; now: number; sign: 1 | -1; asset?: Asset; sold?: boolean; result?: number }
+  const sections: { key: string; label: string; color: string; rows: Row[] }[] = []
+  const accRows = accounts.filter((a) => !a.archived || a.irpf_value_cents || a.irpf_value_prev_cents).map((a): Row => {
+    const [prev, year] = yearCols(a)
+    return { id: a.id, name: a.name, sub: `${ACCOUNT_KINDS[a.kind]}${a.archived ? ' · encerrada' : ''}`, prev, year, now: a.archived ? 0 : balances.get(a.id) ?? a.opening_balance_cents, sign: 1 }
   })
-  const total = groups.reduce((s, g) => s + g.value, 0)
-  const debtTotal = debts.filter((d) => d.status === 'ativa').reduce((s, d) => s + debtBalance(d, payments.filter((p) => p.debt_id === d.id)), 0)
+  if (accRows.length) sections.push({ key: 'contas', label: 'Contas e aplicações', color: 'bg-sky-500', rows: accRows })
+  for (const g of ASSET_GROUPS) {
+    const rows = assets.filter((a) => groupOf(a.kind).key === g.key && (showSold || a.status === 'ativo' || a.irpf_value_cents || a.irpf_value_prev_cents)).map((a): Row => {
+      const p = pos.get(a.id)!
+      const [prev, year] = yearCols(a)
+      return { id: a.id, name: a.name, sub: `${ASSET_KIND_LABEL[a.kind]}${a.ticker ? ` · ${a.ticker}` : ''}${QTY_KINDS.has(a.kind) && p.qty ? ` · ${p.qty.toLocaleString('pt-BR')} un.` : ''}`, prev, year, now: p.value, sign: 1, asset: a, sold: a.status === 'vendido', result: p.result }
+    })
+    if (rows.length) sections.push({ key: g.key, label: g.label, color: g.color, rows })
+  }
+  const debtRows = debts.filter((d) => d.status === 'ativa' || d.irpf_value_cents || d.irpf_value_prev_cents).map((d): Row => {
+    const [prev, year] = yearCols(d)
+    return { id: d.id, name: d.name, sub: DEBT_KINDS[d.kind], prev, year, now: debtBalance(d, payments.filter((p) => p.debt_id === d.id)), sign: -1 }
+  })
+  if (debtRows.length) sections.push({ key: 'dividas', label: 'Dívidas', color: 'bg-red-500', rows: debtRows })
+  const sum = (rows: Row[], k: 'prev' | 'year' | 'now') => rows.reduce((s, r) => s + (r[k] ?? 0), 0)
+  const net = (k: 'prev' | 'year' | 'now') => sections.reduce((s, sec) => s + (sec.key === 'dividas' ? -1 : 1) * sum(sec.rows, k), 0)
+  const positive = sections.filter((s) => s.key !== 'dividas').map((s) => ({ ...s, v: sum(s.rows, 'now') })).filter((s) => s.v > 0)
+  const totalPos = positive.reduce((s, x) => s + x.v, 0)
   const fresh = detail ? assets.find((a) => a.id === detail.id) ?? null : null
+  const cell = (v: number | null, cls = '') => <td className={`px-3 py-2 text-right tabular-nums ${cls}`}>{v == null ? <span className="text-stone-300 dark:text-stone-600">—</span> : money(v)}</td>
+  const variation = (a: number, b: number | null) => (b ? Math.round(((a - b) / Math.abs(b)) * 100) : null)
+  const nowNet = net('now'), yNet = net('year')
   return (
     <div className="space-y-4">
       <div className="grid gap-3 sm:grid-cols-3">
-        <div className="card !p-4"><div className="text-xs text-stone-500">Bens</div><Money cents={total} className="font-display text-2xl font-semibold" /></div>
-        <div className="card !p-4"><div className="text-xs text-stone-500">Dívidas</div><Money cents={debtTotal} className="font-display text-2xl font-semibold text-red-600" /></div>
-        <div className="card !p-4"><div className="text-xs text-stone-500">Patrimônio líquido</div><Money cents={total - debtTotal} className={`font-display text-2xl font-semibold ${tone(total - debtTotal)}`} /></div>
+        {hasYears && <div className="card !p-4"><div className="text-xs text-stone-500">Patrimônio líquido 31/12/{Y - 1}</div><Money cents={net('prev')} className="font-display text-2xl font-semibold text-stone-500" /></div>}
+        {hasYears && <div className="card !p-4"><div className="text-xs text-stone-500">Patrimônio líquido 31/12/{Y}</div><Money cents={yNet} className="font-display text-2xl font-semibold" /></div>}
+        <div className="card !p-4"><div className="text-xs text-stone-500">Patrimônio líquido hoje</div><Money cents={nowNet} className={`font-display text-2xl font-semibold ${tone(nowNet)}`} />{hasYears && variation(nowNet, yNet) != null && <div className={`text-xs ${tone(nowNet - yNet)}`}>{nowNet >= yNet ? '▲' : '▼'} {Math.abs(variation(nowNet, yNet)!)}% desde 31/12/{Y}</div>}</div>
       </div>
-      {total > 0 && (
+      {totalPos > 0 && (
         <div className="card">
-          <div className="flex h-4 overflow-hidden rounded-full">{groups.filter((g) => g.value > 0).map((g) => <div key={g.key} className={`${g.color} transition-[width] duration-700 ease-out`} style={{ width: shown ? `${(g.value / total) * 100}%` : '0%' }} title={g.label} />)}</div>
-          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">{groups.filter((g) => g.value > 0).map((g) => <span key={g.key} className="flex items-center gap-1.5"><span className={`size-2.5 rounded-full ${g.color}`} />{g.label} {Math.round((g.value / total) * 100)}%</span>)}</div>
+          <div className="flex h-4 overflow-hidden rounded-full">{positive.map((g) => <div key={g.key} className={`${g.color} transition-[width] duration-700 ease-out`} style={{ width: shown ? `${(g.v / totalPos) * 100}%` : '0%' }} title={g.label} />)}</div>
+          <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs">{positive.map((g) => <span key={g.key} className="flex items-center gap-1.5"><span className={`size-2.5 rounded-full ${g.color}`} />{g.label} {Math.round((g.v / totalPos) * 100)}%</span>)}</div>
         </div>
       )}
+      {!readOnly && <MoveAccountsBanner />}
       {!readOnly && (
         <div className="flex flex-wrap gap-2">
           <button className="btn-primary" onClick={() => setForm('novo')}><Plus className="size-4" /> Novo bem</button>
@@ -267,27 +410,39 @@ export function AssetsTab() {
           <label className="ml-auto flex items-center gap-1.5 text-sm text-stone-500"><input type="checkbox" checked={showSold} onChange={(e) => setShowSold(e.target.checked)} /> Mostrar vendidos</label>
         </div>
       )}
-      {assets.length === 0 ? <EmptyState icon={Building2} title="Nenhum bem cadastrado">Cadastre imóveis, investimentos, empresas, veículos e bens rurais, ou traga tudo de uma vez da sua declaração do IR.</EmptyState> : groups.filter((g) => g.list.length).map((g) => (
-        <section key={g.key}>
-          <div className="mb-2 flex items-baseline justify-between"><h3 className="flex items-center gap-2 font-medium"><span className={`size-2.5 rounded-full ${g.color}`} />{g.label}</h3><span className="text-sm tabular-nums text-stone-500">{money(g.value)}</span></div>
-          <ul className="divide-y divide-stone-100 overflow-hidden rounded-2xl border border-stone-200 bg-white dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900">
-            {g.list.map((a) => {
-              const p = pos.get(a.id)!
-              return (
-                <li key={a.id}>
-                  <button className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-stone-50 dark:hover:bg-stone-800/50" onClick={() => setDetail(a)}>
-                    <span className="min-w-0 flex-1"><span className="font-medium">{a.name}</span>{a.status === 'vendido' && <span className="badge ml-1 bg-stone-200 dark:bg-stone-700">vendido</span>}<br /><span className="text-xs text-stone-500">{ASSET_KIND_LABEL[a.kind]}{a.ticker ? ` · ${a.ticker}` : ''}{QTY_KINDS.has(a.kind) && p.qty ? ` · ${p.qty.toLocaleString('pt-BR')} un.` : ''}</span></span>
-                    <span className="text-right"><span className="tabular-nums">{money(a.status === 'ativo' ? p.value : p.realized)}</span><br /><span className={`text-xs tabular-nums ${tone(p.result)}`}>{p.result ? `${p.result > 0 ? '+' : ''}${money(p.result)}` : `custo ${money(p.cost)}`}</span></span>
-                    <ChevronRight className="size-4 text-stone-400" />
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        </section>
-      ))}
+      {!sections.length ? <EmptyState icon={Building2} title="Nenhum bem cadastrado">Cadastre imóveis, investimentos, empresas, veículos e bens rurais, ou traga tudo de uma vez da sua declaração do IR.</EmptyState> : (
+        <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900">
+          <table className="w-full min-w-[680px] text-sm">
+            <thead className="sticky top-0 bg-stone-50 text-xs text-stone-500 dark:bg-stone-800/60">
+              <tr><th className="px-3 py-2 text-left font-medium">Bem / conta</th>{hasYears && <><th className="px-3 py-2 text-right font-medium">31/12/{Y - 1}</th><th className="px-3 py-2 text-right font-medium">31/12/{Y}</th></>}<th className="px-3 py-2 text-right font-semibold text-stone-800 dark:text-stone-100">Hoje ({new Date().getFullYear()})</th>{!readOnly && <th className="w-36" />}</tr>
+            </thead>
+            {sections.map((sec) => (
+              <tbody key={sec.key} className="divide-y divide-stone-100 dark:divide-stone-800">
+                <tr className="bg-stone-50/70 dark:bg-stone-800/30">
+                  <td className="px-3 py-1.5 font-medium"><span className="flex items-center gap-2"><span className={`size-2.5 rounded-full ${sec.color}`} />{sec.label}</span></td>
+                  {hasYears && <>{cell(sum(sec.rows, 'prev'), 'text-xs font-medium text-stone-500')}{cell(sum(sec.rows, 'year'), 'text-xs font-medium')}</>}
+                  {cell(sum(sec.rows, 'now'), `text-xs font-semibold ${sec.key === 'dividas' ? 'text-red-600' : ''}`)}{!readOnly && <td />}
+                </tr>
+                {sec.rows.map((r) => (
+                  <tr key={r.id} className={r.sold ? 'opacity-60' : ''}>
+                    <td className="px-3 py-2">{r.asset ? <button className="text-left hover:underline" onClick={() => setDetail(r.asset!)}>{r.name}</button> : r.name}{r.sold && <span className="badge ml-1 bg-stone-200 dark:bg-stone-700">vendido</span>}<div className="text-xs text-stone-500">{r.sub}{r.result ? <span className={tone(r.result)}> · {r.result > 0 ? '+' : ''}{money(r.result)}</span> : null}</div></td>
+                    {hasYears && <>{cell(r.prev, 'text-stone-500')}{cell(r.year)}</>}
+                    {cell(r.now, `font-medium ${sec.key === 'dividas' ? 'text-red-600' : ''}`)}
+                    {!readOnly && <td className="px-2 py-2 text-right">{r.asset && !r.sold && <span className="inline-flex gap-1"><button className="rounded-lg border border-stone-200 px-2 py-1 text-xs hover:bg-stone-50 dark:border-stone-700 dark:hover:bg-stone-800" onClick={() => setQuick({ asset: r.asset!, kind: 'compra' })}>+ Aporte</button><button className="rounded-lg border border-stone-200 px-2 py-1 text-xs hover:bg-stone-50 dark:border-stone-700 dark:hover:bg-stone-800" onClick={() => setQuick({ asset: r.asset!, kind: 'venda' })}>Vender</button></span>}</td>}
+                  </tr>
+                ))}
+              </tbody>
+            ))}
+            <tfoot className="border-t-2 border-stone-300 font-semibold dark:border-stone-600">
+              <tr><td className="px-3 py-2.5">Patrimônio líquido</td>{hasYears && <>{cell(net('prev'), 'text-stone-500')}{cell(yNet)}</>}{cell(nowNet, tone(nowNet))}{!readOnly && <td />}</tr>
+            </tfoot>
+          </table>
+        </div>
+      )}
+      <p className="text-xs text-stone-500">{hasYears ? `As colunas de 31/12 vêm da declaração do IR. ` : ''}"Hoje" é em tempo real: contas pelo saldo inicial + extrato; bens pelo custo (ou valor de mercado informado) com aportes e vendas; dívidas pelo saldo devedor.</p>
       {form && <AssetForm initial={form === 'novo' ? null : form} onClose={() => setForm(null)} />}
       {fresh && <AssetDetail asset={fresh} onClose={() => setDetail(null)} onEdit={() => { setForm(fresh); setDetail(null) }} />}
+      {quick && <QuickEntry asset={quick.asset} kind={quick.kind} onClose={() => setQuick(null)} />}
       {irpf && <IrpfImport onClose={() => setIrpf(false)} />}
     </div>
   )

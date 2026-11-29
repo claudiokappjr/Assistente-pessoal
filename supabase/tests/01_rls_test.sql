@@ -870,4 +870,14 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
 select test.fails($$select public.fin_link_receipt('00000000-0000-0000-0000-0000000000e6', '00000000-0000-0000-0000-0000000000e4')$$, 'Outro profissional não liga');
 rollback;
 
+-- Patrimônio por ano: contas guardam valores do IR.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.fin_accounts (name, kind, opening_balance_cents, opening_on, irpf_year, irpf_value_prev_cents, irpf_value_cents)
+values ('CDB Banco X', 'investimento', 2477268, '2025-12-31', 2025, 2000000, 2477268);
+select test.ok((select irpf_value_prev_cents from public.fin_accounts where name = 'CDB Banco X') = 2000000, 'Conta guarda saldo do ano anterior da declaração');
+select test.fails($$insert into public.fin_accounts (name, irpf_year) values ('x', 1800)$$, 'Ano inválido é recusado');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

@@ -1,17 +1,18 @@
 // Finanças: tipos, leitura de extratos (OFX/CSV) e cálculo de custo/lucro do patrimônio.
-export interface Account { id: string; owner_id: string; name: string; kind: string; bank: string | null; bank_code: string | null; account_ref: string | null; opening_balance_cents: number; opening_on: string | null; archived: boolean }
+export interface Account { id: string; owner_id: string; name: string; kind: string; bank: string | null; bank_code: string | null; account_ref: string | null; opening_balance_cents: number; opening_on: string | null; archived: boolean; irpf_year: number | null; irpf_value_prev_cents: number | null; irpf_value_cents: number | null; irpf_code: string | null; notes: string | null }
 export interface Category { id: string; name: string; kind: 'despesa' | 'receita' | 'transferencia'; color: string | null; archived: boolean }
 export interface Project { id: string; name: string; description: string | null; budget_cents: number | null; started_on: string | null; status: string }
 export interface Asset {
   id: string; name: string; kind: string; subtype: string | null; ticker: string | null; project_id: string | null; acquired_on: string | null
   current_value_cents: number | null; valued_on: string | null; status: 'ativo' | 'vendido'; irpf_code: string | null
-  irpf_value_prev_cents: number | null; irpf_value_cents: number | null; details: Record<string, string>; notes: string | null
+  irpf_value_prev_cents: number | null; irpf_value_cents: number | null; irpf_year: number | null; details: Record<string, string>; notes: string | null
 }
 export interface AssetEntry { id: string; asset_id: string; kind: 'compra' | 'venda' | 'rendimento' | 'despesa' | 'avaliacao'; entry_on: string; quantity: number | null; amount_cents: number; fees_cents: number; transaction_id: string | null; notes: string | null }
 export interface Debt {
   id: string; name: string; kind: string; creditor: string | null; principal_cents: number; rate_percent: number | null; rate_period: 'mes' | 'ano'
   amortization: string | null; installments_total: number | null; installment_cents: number | null; first_due_on: string | null; started_on: string | null
   asset_id: string | null; project_id: string | null; status: string; notes: string | null
+  irpf_year: number | null; irpf_value_prev_cents: number | null; irpf_value_cents: number | null
 }
 export interface DebtPayment { id: string; debt_id: string; paid_on: string; amount_cents: number; principal_cents: number | null; interest_cents: number | null; installment_no: number | null; transaction_id: string | null }
 export interface Tx {
@@ -26,7 +27,9 @@ export const ACCOUNT_KINDS: Record<string, string> = { corrente: 'Conta corrente
 
 export const ASSET_GROUPS: { key: string; label: string; color: string; kinds: [string, string][] }[] = [
   { key: 'imoveis', label: 'Imóveis', color: 'bg-amber-500', kinds: [['imovel_urbano', 'Imóvel urbano'], ['imovel_rural', 'Imóvel rural']] },
-  { key: 'investimentos', label: 'Investimentos', color: 'bg-emerald-500', kinds: [['renda_fixa', 'Renda fixa'], ['acoes', 'Ações'], ['fundos', 'Fundos e FIIs'], ['previdencia', 'Previdência'], ['cripto', 'Criptoativos'], ['outros_investimentos', 'Outros investimentos'], ['conta_saldo', 'Saldo em conta']] },
+  { key: 'acoes', label: 'Ações', color: 'bg-emerald-600', kinds: [['acoes', 'Ações']] },
+  { key: 'fundos', label: 'Fundos e FIIs', color: 'bg-teal-500', kinds: [['fundos', 'Fundos e FIIs']] },
+  { key: 'investimentos', label: 'Outros investimentos', color: 'bg-emerald-400', kinds: [['renda_fixa', 'Renda fixa'], ['previdencia', 'Previdência'], ['cripto', 'Criptoativos'], ['outros_investimentos', 'Outros investimentos'], ['conta_saldo', 'Saldo em conta']] },
   { key: 'empresas', label: 'Empresas', color: 'bg-sky-500', kinds: [['empresa', 'Participação em empresa']] },
   { key: 'veiculos', label: 'Veículos', color: 'bg-violet-500', kinds: [['veiculo_carro', 'Carro'], ['veiculo_moto', 'Moto'], ['veiculo_caminhao', 'Caminhão'], ['veiculo_outro', 'Outro veículo']] },
   { key: 'rural', label: 'Atividade rural', color: 'bg-lime-600', kinds: [['atividade_rural', 'Máquinas, rebanho, lavoura']] },

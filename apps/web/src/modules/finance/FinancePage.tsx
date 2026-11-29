@@ -143,7 +143,7 @@ function StatementTab() {
 
 // ------------------------------------------------------------------ resumo
 function SummaryTab({ go }: { go: (t: TabKey) => void }) {
-  const { accounts, categories, assets, entries, debts, payments, owner } = useFin()
+  const { accounts, categories, assets, entries, debts, payments, owner, balances } = useFin()
   const shown = useShown(80)
   const [tx, setTx] = useState<Tx[] | null>(null)
   const [pending, setPending] = useState(0)
@@ -173,15 +173,6 @@ function SummaryTab({ go }: { go: (t: TabKey) => void }) {
   })
   const assetsValue = assets.filter((a) => a.status === 'ativo' && a.kind !== 'conta_saldo').reduce((s, a) => s + position(a, entries.filter((e) => e.asset_id === a.id)).value, 0)
   const debtValue = debts.filter((d) => d.status === 'ativa').reduce((s, d) => s + debtBalance(d, payments.filter((p) => p.debt_id === d.id)), 0)
-  const [balances, setBalances] = useState<Map<string, number>>(new Map())
-  useEffect(() => {
-    if (!accounts.length) return
-    void supabase.from('finance_transactions').select('account_id, kind, amount_cents').eq('owner_id', owner).eq('status', 'realizado').not('account_id', 'is', null).limit(20000).then(({ data }) => {
-      const m = new Map<string, number>(accounts.map((a) => [a.id, a.opening_balance_cents]))
-      for (const t of data ?? []) m.set(t.account_id, (m.get(t.account_id) ?? 0) + (t.kind === 'receita' ? t.amount_cents : -t.amount_cents))
-      setBalances(m)
-    })
-  }, [accounts, owner])
   const cash = accounts.filter((a) => !a.archived).reduce((s, a) => s + (balances.get(a.id) ?? 0), 0)
   const maxCat = Math.max(1, ...byCat.map(([, v]) => v))
   if (tx === null) return <Spinner className="size-6" />
@@ -191,7 +182,7 @@ function SummaryTab({ go }: { go: (t: TabKey) => void }) {
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <div className="card !p-4"><div className="text-xs text-stone-500">Entradas do mês</div><Money cents={inc} className="font-display text-2xl font-semibold text-emerald-600" /></div>
         <div className="card !p-4"><div className="text-xs text-stone-500">Saídas do mês</div><Money cents={out} className="font-display text-2xl font-semibold text-red-600" /></div>
-        <div className="card !p-4"><div className="text-xs text-stone-500">Saldo em contas</div><Money cents={cash} className="font-display text-2xl font-semibold" /><div className="text-[10px] text-stone-400">saldo inicial + lançamentos com conta</div></div>
+        <div className="card !p-4"><div className="text-xs text-stone-500">Saldo em contas</div><Money cents={cash} className="font-display text-2xl font-semibold" /><div className="text-[10px] text-stone-400">saldo inicial + lançamentos depois dele</div></div>
         <button onClick={() => go('patrimonio')} className="card !p-4 text-left"><div className="text-xs text-stone-500">Patrimônio líquido</div><Money cents={assetsValue + cash - debtValue} className="font-display text-2xl font-semibold" /><div className="text-[10px] text-stone-400">bens + contas − dívidas</div></button>
       </div>
       <div className="grid gap-4 lg:grid-cols-2">
