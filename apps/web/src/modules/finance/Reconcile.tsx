@@ -1,4 +1,4 @@
-import { AlertTriangle, ArrowRightLeft, Plus, Scissors, Trash2, Check, CheckCheck, EyeOff, FileText, FileUp, Landmark, Link2, RotateCcw, Sparkles, Undo2 } from 'lucide-react'
+import { AlertTriangle, ArrowRightLeft, Search, Plus, Scissors, Trash2, Check, CheckCheck, EyeOff, FileText, FileUp, Landmark, Link2, RotateCcw, Sparkles, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, EmptyState, Spinner } from '../../components/ui'
 import { errorMessage, supabase } from '../../lib/supabase'
@@ -425,7 +425,7 @@ function ImportsList({ account, onMoved }: { account: string; onMoved: (msg: str
 
 // ------------------------------------------------------------------ tela
 export function ReconcileTab() {
-  const { accounts, categories, readOnly, owner, balances, reload } = useFin()
+  const { accounts, categories, projects, assets, debts, payers, readOnly, owner, balances, reload } = useFin()
   const active = accounts.filter((a) => !a.archived)
   const [account, setAccount] = useState<string>('')
   const [view, setView] = useState<'pendente' | 'conciliado' | 'ignorado' | 'arquivos'>('pendente')
@@ -436,6 +436,8 @@ export function ReconcileTab() {
   const [bulk, setBulk] = useState(false)
   const [receivables, setReceivables] = useState<Receivable[]>([])
   const [openItems, setOpenItems] = useState<Tx[]>([])
+  const [txOf, setTxOf] = useState<Map<string, Tx[]>>(new Map())
+  const [q, setQ] = useState('')
   const [drafts, setDrafts] = useState<Map<string, Choice>>(new Map())
   const [filling, setFilling] = useState(false)
   useEffect(() => { if (!account && active[0]) setAccount(active[0].id) }, [active, account])
@@ -447,7 +449,23 @@ export function ReconcileTab() {
       supabase.from('fin_statement_lines').select('*').eq('account_id', account).eq('status', view).order('posted_on', { ascending: view === 'pendente' }).limit(500),
       supabase.from('fin_rules').select('*').eq('owner_id', owner),
     ])
-    setLines((l.data ?? []) as StatementLine[]); setRules((r.data ?? []) as Rule[]); setDrafts(new Map())
+    const ls = (l.data ?? []) as StatementLine[]
+    setLines(ls); setRules((r.data ?? []) as Rule[]); setDrafts(new Map())
+    if (view === 'conciliado' && ls.length) {
+      // Categoria/projeto de cada linha conciliada (inclui as partes de linhas divididas).
+      const txIds = ls.map((x) => x.transaction_id).filter(Boolean) as string[]
+      const [a, b] = await Promise.all([
+        txIds.length ? supabase.from('finance_transactions').select('*').in('id', txIds) : Promise.resolve({ data: [] }),
+        supabase.from('finance_transactions').select('*').in('statement_line_id', ls.map((x) => x.id)),
+      ])
+      const all = new Map<string, Tx>([...((a.data ?? []) as Tx[]), ...((b.data ?? []) as Tx[])].map((t) => [t.id, t]))
+      const m = new Map<string, Tx[]>()
+      for (const x of ls) {
+        const parts = [...all.values()].filter((t) => t.id === x.transaction_id || (t as Tx & { statement_line_id?: string }).statement_line_id === x.id)
+        m.set(x.id, parts)
+      }
+      setTxOf(m)
+    } else setTxOf(new Map())
     if (!readOnly && view === 'pendente') {
       const { data: op } = await supabase.from('finance_transactions').select('*').eq('owner_id', owner).eq('status', 'previsto').order('due_on', { ascending: true, nullsFirst: false }).limit(500)
       setOpenItems((op ?? []) as Tx[])
@@ -496,6 +514,28 @@ export function ReconcileTab() {
   async function restore(l: StatementLine) { await supabase.from('fin_statement_lines').update({ status: 'pendente' }).eq('id', l.id); void load() }
 
   const cur = active.find((a) => a.id === account)
+  // Etiquetas da linha conciliada: categoria(s), projeto, bem, dívida, conta da transferência, pagador.
+  const tags = (l: StatementLine) => {
+    const out: { kind: 'cat' | 'link'; label: string }[] = []
+    for (const t of txOf.get(l.id) ?? []) {
+      if (t.category) out.push({ kind: 'cat', label: (txOf.get(l.id)!.length > 1 ? `${money(t.amount_cents)} ` : '') + t.category })
+      const p = projects.find((x) => x.id === t.project_id); if (p) out.push({ kind: 'link', label: `Projeto: ${p.name}` })
+      const a = assets.find((x) => x.id === t.asset_id); if (a) out.push({ kind: 'link', label: `Bem: ${a.name}` })
+      const d = debts.find((x) => x.id === t.debt_id); if (d) out.push({ kind: 'link', label: `Dívida: ${d.name}` })
+      const py = payers.find((x) => x.id === t.payer_id); if (py) out.push({ kind: 'link', label: `De: ${py.name}` })
+    }
+    if (!out.length) out.push({ kind: 'cat', label: 'sem categoria' })
+    return out
+  }
+  const shown = useMemo(() => {
+    const t = finNorm(q)
+    if (!t) return lines ?? []
+    return (lines ?? []).filter((l) => {
+      const extra = tags(l).map((x) => x.label).join(' ')
+      return finNorm(`${l.description} ${extra}`).includes(t) || money(l.amount_cents).replace(/\D/g, '').includes(q.replace(/\D/g, '') || '§')
+    })
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lines, q, txOf])
   if (!active.length) return <EmptyState icon={FileUp} title="Cadastre uma conta primeiro">Em <b>Contas e categorias</b>, cadastre a conta do banco ou o cartão que você vai conciliar.</EmptyState>
   return (
     <div className="space-y-4">
@@ -532,19 +572,25 @@ export function ReconcileTab() {
           <button className="btn-primary !px-3 !py-1.5" disabled={filling} onClick={() => void reconcileFilled()}>{filling ? <Spinner /> : <CheckCheck className="size-4" />} Conciliar todas preenchidas</button>
         </div>
       )}
+      {view !== 'arquivos' && (lines?.length ?? 0) > 5 && (
+        <div className="relative"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-stone-400" /><input className="input pl-9" placeholder="Buscar por descrição, valor, categoria ou projeto…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      )}
       {view === 'arquivos' ? <ImportsList account={account} onMoved={(m, to) => { setMsg(m); void reload(); setAccount(to); setView('conciliado') }} /> : lines === null ? <Spinner className="size-6" /> : lines.length === 0 ? (
         <p className="text-sm text-stone-500">{view === 'pendente' ? 'Nada a conciliar nesta conta. Importe um extrato para começar.' : 'Nada aqui.'}</p>
       ) : view === 'pendente' && !readOnly ? (
-        <ul className="space-y-2">{lines.map((l) => <LineRow key={l.id + (ruleFor(l)?.id ?? '')} l={l} rule={ruleFor(l)} receivables={receivables} open={openItems} onDone={() => void load()} onDraft={(id, c) => setDrafts((m) => new Map(m).set(id, c))} />)}</ul>
+        <ul className="space-y-2">{shown.map((l) => <LineRow key={l.id + (ruleFor(l)?.id ?? '')} l={l} rule={ruleFor(l)} receivables={receivables} open={openItems} onDone={() => void load()} onDraft={(id, c) => setDrafts((m) => new Map(m).set(id, c))} />)}</ul>
       ) : (
         <ul className="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white text-sm dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900">
-          {lines.map((l) => (
-            <li key={l.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
-              <span className="w-20 tabular-nums text-stone-500">{br(l.posted_on)}</span>
-              <span className="min-w-0 flex-1 truncate">{l.description}</span>
-              <span className={`tabular-nums ${l.amount_cents < 0 ? 'text-red-600' : 'text-emerald-600'}`}>{money(l.amount_cents)}</span>
-              {!readOnly && view === 'conciliado' && <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => void undo(l)}><Undo2 className="size-3.5" /> Desfazer</button>}
-              {!readOnly && view === 'ignorado' && <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => void restore(l)}><RotateCcw className="size-3.5" /> Voltar</button>}
+          {shown.map((l) => (
+            <li key={l.id} className="flex items-start gap-2 px-3 py-2">
+              <span className="w-[4.6rem] shrink-0 pt-0.5 text-xs tabular-nums text-stone-500">{br(l.posted_on)}</span>
+              <span className="min-w-0 flex-1">
+                <span className="block break-words leading-snug">{l.description}</span>
+                {view === 'conciliado' && <span className="mt-0.5 flex flex-wrap gap-1">{tags(l).map((t, i) => <span key={i} className={`rounded-md px-1.5 py-0.5 text-[11px] ${t.kind === 'cat' ? 'bg-stone-100 text-stone-700 dark:bg-stone-800 dark:text-stone-300' : 'bg-brand-50 text-brand-800 dark:bg-brand-900/40 dark:text-brand-200'}`}>{t.label}</span>)}</span>}
+              </span>
+              <span className={`shrink-0 tabular-nums ${l.amount_cents < 0 ? 'text-red-600' : 'text-emerald-600'}`}>{money(l.amount_cents)}</span>
+              {!readOnly && view === 'conciliado' && <button className="btn-ghost shrink-0 !p-1.5" onClick={() => void undo(l)} aria-label="Desfazer" title="Desfazer"><Undo2 className="size-4" /></button>}
+              {!readOnly && view === 'ignorado' && <button className="btn-ghost shrink-0 !p-1.5" onClick={() => void restore(l)} aria-label="Voltar para a conciliar" title="Voltar para a conciliar"><RotateCcw className="size-4" /></button>}
             </li>
           ))}
         </ul>
