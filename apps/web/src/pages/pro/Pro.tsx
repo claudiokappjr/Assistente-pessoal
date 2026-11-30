@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronRight, Clock, Lock, MailPlus, NotebookPen, Users } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Clock, Lock, MailPlus, NotebookPen, Rocket, Users } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
@@ -222,6 +222,11 @@ export function ProClientsPage() {
   return (
     <div>
       <PageHeader title="Clientes" subtitle="Você só vê os módulos que cada cliente autorizou." />
+      <RouterLink to="/pro/implantar" className="mb-4 flex items-center gap-3 rounded-2xl border-2 border-brand-300 bg-brand-50 p-4 hover:bg-brand-100 dark:border-brand-800 dark:bg-brand-900/30">
+        <Rocket className="size-6 shrink-0 text-brand-700 dark:text-brand-300" />
+        <span className="flex-1"><b>Implantar cliente (passo a passo)</b><span className="block text-sm text-stone-600 dark:text-stone-400">O jeito mais fácil: o sistema guia o cadastro, gera os links e acompanha até o cliente estar usando.</span></span>
+        <ChevronRight className="size-5 text-brand-700" />
+      </RouterLink>
       {pro && !pro.approved_at ? <PendingApproval /> : proPlan?.status !== 'active' ? (
         <div className="mb-6"><Alert kind="info">Seu plano profissional ainda não está ativo. Assim que for liberado, você poderá cadastrar clientes.</Alert></div>
       ) : (
@@ -363,7 +368,7 @@ export function ProClientDetailPage() {
       {showChart && link && link.status !== 'ended' && <ProntuarioPanel clientId={clientId!} clientName={name ?? 'Cliente'} appointmentId={params.get('consulta')} consented={allowed.map((m) => m.key)} onClose={() => setChart(false)} />}
       <RouterLink to="/pro/clientes" className="btn-ghost mb-3 !px-2"><ArrowLeft className="size-4" /> Clientes</RouterLink>
       <PageHeader title={name ?? 'Cliente'} subtitle={link?.status === 'active' ? `Cliente desde ${formatDate(link.accepted_at)} · somente leitura` : 'Vínculo não está ativo'}
-        actions={link && link.status !== 'ended' && <div className="flex flex-wrap justify-end gap-2"><button className={showChart ? 'btn-outline' : 'btn-primary'} onClick={() => setChart(!showChart)}><NotebookPen className="size-4" /> Prontuário</button><AccessLinkButton userId={clientId!} name={name ?? 'Cliente'} className="btn-outline" /></div>} />
+        actions={link && link.status !== 'ended' && <div className="flex flex-wrap justify-end gap-2"><button className={showChart ? 'btn-outline' : 'btn-primary'} onClick={() => setChart(!showChart)}><NotebookPen className="size-4" /> Prontuário</button><RouterLink to={`/pro/implantar/${clientId}`} className="btn-outline"><Rocket className="size-4" /> Implantação</RouterLink><AccessLinkButton userId={clientId!} name={name ?? 'Cliente'} className="btn-outline" /></div>} />
       {link?.status === 'invited' && <div className="mb-4"><Alert kind="info">O cliente ainda não aceitou o convite. Se ele não conseguiu entrar, gere um novo link de acesso e envie por WhatsApp.</Alert></div>}
       {(link?.status === 'active' || link?.status === 'invited') && (
         <ProAccessRequest clientId={clientId!} proId={session!.user.id} contracted={[...contracted]} consented={consents.map((c) => c.module_key)} modules={modules} onChanged={() => undefined} />

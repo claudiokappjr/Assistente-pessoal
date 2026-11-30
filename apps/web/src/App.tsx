@@ -13,6 +13,7 @@ import { NutritionPage } from './modules/nutrition/NutritionPage'
 import { HealthPage } from './modules/health/HealthPage'
 import { ExercisePage } from './modules/wellness/ExercisePage'
 import { ProAgendaPage, ProFinancePage } from './pages/pro/ProAgenda'
+import { ProOnboardingPage } from './pages/pro/Onboarding'
 import { MyConsultationsPage } from './pages/app/MyConsultations'
 import { CallProvider, VideoCallPage } from './pages/VideoCall'
 import { FinancePage } from './modules/finance/FinancePage'
@@ -69,6 +70,8 @@ export default function App() {
 
           <Route path="/pro" element={<RequireAuth role="professional"><AppLayout area="pro" /></RequireAuth>}>
             <Route index element={<ProDashboardPage />} />
+            <Route path="implantar" element={<ProOnboardingPage />} />
+            <Route path="implantar/:clientId" element={<ProOnboardingPage />} />
             <Route path="clientes" element={<ProClientsPage />} />
             <Route path="clientes/:clientId" element={<ProClientDetailPage />} />
             <Route path="agenda" element={<ProAgendaPage />} />

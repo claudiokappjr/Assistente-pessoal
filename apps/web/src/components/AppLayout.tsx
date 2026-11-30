@@ -1,7 +1,7 @@
 import {
   Activity, Apple, BarChart3, CalendarCheck, Brain, Briefcase, CalendarDays, CircleUser, Dumbbell, HeartPulse, Home, Inbox,
   LayoutGrid, Link2, LogOut, Menu, MessageCircle, Moon, ScrollText, Settings, Shield, Sparkles, UserPlus, Users, Wallet, X,
-  type LucideIcon,
+  Rocket, type LucideIcon,
 } from 'lucide-react'
 import { UpdateButton } from './UpdateButton'
 import { useState } from 'react'
@@ -37,6 +37,7 @@ const NAV: Record<Area, Item[]> = {
   ],
   pro: [
     { to: '/pro', label: 'Painel', icon: LayoutGrid, end: true },
+    { to: '/pro/implantar', label: 'Implantar cliente', icon: Rocket },
     { to: '/pro/clientes', label: 'Clientes', icon: Users },
     { to: '/pro/agenda', label: 'Agenda profissional', icon: CalendarDays },
     { to: '/pro/financeiro', label: 'Financeiro', icon: Wallet },
@@ -55,7 +56,7 @@ const NAV: Record<Area, Item[]> = {
 // Atalhos da barra inferior no celular.
 const MOBILE: Record<Area, string[]> = {
   app: ['/app', '/app/caixa-de-entrada', '/app/agenda', '/app/configuracoes'],
-  pro: ['/pro', '/pro/clientes', '/pro/agenda', '/pro/perfil'],
+  pro: ['/pro', '/pro/implantar', '/pro/clientes', '/pro/agenda'],
   admin: ['/admin', '/admin/usuarios', '/admin/vinculos', '/admin/auditoria'],
 }
 

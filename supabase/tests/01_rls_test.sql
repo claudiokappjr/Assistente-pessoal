@@ -1081,4 +1081,19 @@ select test.ok((select count(*) from public.finance_transactions where account_i
 select test.ok((select affects_balance from public.fin_categories where name = 'Aplicação automática da conta (Rende Fácil)'), 'Rende Fácil conta no saldo da conta corrente');
 rollback;
 
+-- Implantação guiada: profissional cadastra o WhatsApp do cliente e acompanha a situação.
+begin;
+insert into public.professional_client_links (professional_id, client_id, invited_by, status) values
+  ('00000000-0000-0000-0000-00000000000d', '00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-00000000000d', 'active')
+  on conflict (professional_id, client_id) do update set status = 'active';
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+select test.ok(length(public.pro_onboard_whatsapp('00000000-0000-0000-0000-0000000000c1', '+5542999990001')) = 6, 'Profissional gera código de ativação do WhatsApp do cliente');
+select test.ok((public.pro_client_onboarding('00000000-0000-0000-0000-0000000000c1') -> 'whatsapp' ->> 'status') = 'pendente', 'Situação mostra WhatsApp aguardando o cliente');
+select test.fails($$select public.pro_onboard_whatsapp('00000000-0000-0000-0000-00000000000b', '+5542999990002')$$, 'Não cadastra WhatsApp de quem não é seu cliente');
+select test.fails($$select public.pro_client_onboarding('00000000-0000-0000-0000-00000000000b')$$, 'Não vê situação de quem não é seu cliente');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select test.ok((select count(*) from public.whatsapp_identities where phone_e164 = '+5542999990001') = 1, 'Cliente vê o número cadastrado para ele');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'
