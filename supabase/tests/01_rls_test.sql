@@ -1054,4 +1054,18 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
 select test.fails($$select public.fin_merge_categories('00000000-0000-0000-0000-0000000000f2', '00000000-0000-0000-0000-0000000000f1')$$, 'Ninguém junta categorias de outra pessoa');
 rollback;
 
+-- Regra aprendida vale para descrição parecida.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select public.fin_seed_categories();
+insert into public.fin_accounts (id, name) values ('00000000-0000-0000-0000-0000000000e9', 'Conta');
+insert into public.fin_statement_lines (id, account_id, posted_on, amount_cents, description, fitid) values
+  ('00000000-0000-0000-0000-0000000000ea', '00000000-0000-0000-0000-0000000000e9', '2026-01-10', -2000, 'Telefone Pre-Pago 10/01', 'x1'),
+  ('00000000-0000-0000-0000-0000000000eb', '00000000-0000-0000-0000-0000000000e9', '2026-02-10', -2500, 'Telefone Pre-Pago 26/02 16:09 (42)98882-4602 Claro', 'x2');
+select public.fin_reconcile('00000000-0000-0000-0000-0000000000ea', (select id from public.fin_categories where kind = 'despesa' limit 1));
+select public.fin_auto_reconcile('00000000-0000-0000-0000-0000000000e9');
+select test.ok((select status from public.fin_statement_lines where id = '00000000-0000-0000-0000-0000000000eb') = 'conciliado', 'Regra aprendida concilia descrição parecida');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

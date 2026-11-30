@@ -6,6 +6,7 @@ import { money } from '../config'
 import { SearchSelect } from '../../components/SearchSelect'
 import { AccountPicker } from './AccountPicker'
 import { OpenItemsBox } from './Receivables'
+import { makeSuggester, type Suggestion } from './suggest'
 import { finNorm, Modal, useFin } from './data'
 import { br, centsToInput, decodeFile, ENTRY_KINDS, parseMoney, type Tx, parseCSV, parseOFX, withFitids, type Parsed, type Rule, type StatementLine } from './lib'
 
@@ -242,7 +243,7 @@ function SplitEditor({ l, start, onCancel, onDone }: { l: StatementLine; start: 
   )
 }
 
-function LineRow({ l, rule, receivables, open, onDone, onDraft }: { l: StatementLine; rule: Rule | undefined; receivables: Receivable[]; open: Tx[]; onDone: () => void; onDraft: (id: string, c: Choice) => void }) {
+function LineRow({ l, rule, receivables, open, onDone, onDraft }: { l: StatementLine; rule: Suggestion | undefined; receivables: Receivable[]; open: Tx[]; onDone: () => void; onDraft: (id: string, c: Choice) => void }) {
   const { categories, assets, projects, debts, payers, reload } = useFin()
   const kind = l.amount_cents < 0 ? 'despesa' : 'receita'
   const d = l.draft ?? {}
@@ -303,7 +304,7 @@ function LineRow({ l, rule, receivables, open, onDone, onDraft }: { l: Statement
         <span className="min-w-0 flex-1 text-sm">{l.description}</span>
         <span className={`font-display text-lg font-semibold tabular-nums ${l.amount_cents < 0 ? 'text-red-600' : 'text-emerald-600'}`}>{money(l.amount_cents)}</span>
       </div>
-      {rule && <div className="mt-1 flex items-center gap-1 text-xs text-violet-700 dark:text-violet-300"><Sparkles className="size-3.5" /> Sugestão aprendida de um lançamento parecido</div>}
+      {rule && <div className="mt-1 flex items-center gap-1 text-xs text-violet-700 dark:text-violet-300"><Sparkles className="size-3.5" /> {rule.source === 'regra' ? 'Sugestão aprendida de um lançamento igual' : rule.source === 'parecida' ? 'Sugestão aprendida de um lançamento parecido' : 'Sugestão pelo tipo de estabelecimento — confira'}</div>}
       {kind === 'receita' && <ReceivableBox l={l} receivables={receivables} onDone={onDone} />}
       <OpenItemsBox l={l} open={open} onDone={onDone} />
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
@@ -470,9 +471,9 @@ export function ReconcileTab() {
   useEffect(() => { setLines(null); void load() }, [load])
 
   const ruleFor = useMemo(() => {
-    const m = new Map(rules.map((r) => [`${r.pattern}|${r.kind}`, r]))
-    return (l: StatementLine) => m.get(`${finNorm(l.description)}|${l.amount_cents < 0 ? 'despesa' : 'receita'}`)
-  }, [rules])
+    const sug = makeSuggester(rules, categories, accounts)
+    return (l: StatementLine) => sug(l.description, l.amount_cents, l.account_id)
+  }, [rules, categories, accounts])
   const suggested = (lines ?? []).filter((l) => view === 'pendente' && ruleFor(l)?.category_id)
 
   async function acceptAll() {
@@ -548,7 +549,7 @@ export function ReconcileTab() {
       </div>
       {view === 'pendente' && suggested.length > 1 && !readOnly && (
         <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-violet-50 p-3 text-sm dark:bg-violet-950/30">
-          <Sparkles className="size-4 text-violet-600" /><span className="flex-1"><b>{suggested.length}</b> lançamento(s) com sugestão aprendida.</span>
+          <Sparkles className="size-4 text-violet-600" /><span className="flex-1"><b>{suggested.length}</b> lançamento(s) com sugestão{(() => { const kw = suggested.filter((l) => ruleFor(l)?.source === 'palavra').length; return kw ? ` (${suggested.length - kw} aprendida(s), ${kw} pelo tipo de estabelecimento — confira antes)` : ' aprendida' })()}.</span>
           <button className="btn-primary !px-3 !py-1.5" disabled={bulk} onClick={() => void acceptAll()}>{bulk ? <Spinner /> : <CheckCheck className="size-4" />} Aceitar todas</button>
         </div>
       )}
