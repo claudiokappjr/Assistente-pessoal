@@ -1,7 +1,7 @@
 // Finanças: tipos, leitura de extratos (OFX/CSV) e cálculo de custo/lucro do patrimônio.
 export interface Bank { id: string; name: string; code: string | null; cnpj: string | null }
 export interface Account { id: string; owner_id: string; name: string; kind: string; bank: string | null; bank_id: string | null; bank_code: string | null; account_ref: string | null; opening_balance_cents: number; opening_on: string | null; archived: boolean; irpf_year: number | null; irpf_value_prev_cents: number | null; irpf_value_cents: number | null; irpf_code: string | null; notes: string | null }
-export interface Category { id: string; name: string; kind: 'despesa' | 'receita' | 'transferencia'; color: string | null; archived: boolean; affects_balance: boolean }
+export interface Category { id: string; name: string; kind: 'despesa' | 'receita' | 'transferencia'; color: string | null; archived: boolean; affects_balance: boolean; merged_into?: string | null }
 export type PayerKind = 'empregador' | 'cliente' | 'inquilino' | 'fonte_pagadora' | 'outro'
 export const PAYER_KINDS: Record<PayerKind, string> = { empregador: 'Empregador', cliente: 'Cliente', inquilino: 'Inquilino', fonte_pagadora: 'Fonte pagadora', outro: 'Outro' }
 export interface Payer { id: string; name: string; kind: PayerKind; document: string | null; notes: string | null; archived: boolean }

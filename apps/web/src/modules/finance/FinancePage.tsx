@@ -7,7 +7,7 @@ import { Alert, EmptyState, PageHeader, Spinner } from '../../components/ui'
 import { errorMessage, supabase } from '../../lib/supabase'
 import { money, todayISO } from '../config'
 import { BarChart, useCountUp, useShown } from '../wellness/charts'
-import { FinProvider, Modal, useFin } from './data'
+import { FinProvider, finNorm, Modal, useFin } from './data'
 import { AssetsTab, DebtsTab, debtBalance, ProjectsTab } from './Patrimony'
 import { ReconcileTab } from './Reconcile'
 import { BankSelect } from './AccountPicker'
@@ -241,6 +241,19 @@ function SetupTab() {
   }
   async function addCat() { if (!newCat.name.trim()) return; const { error } = await supabase.from('fin_categories').insert({ name: newCat.name.trim(), kind: newCat.kind }); if (error) setError(errorMessage(error)); else { setNewCat({ ...newCat, name: '' }); await reload() } }
   async function renameCat(c: Category) { const n = prompt('Novo nome da categoria', c.name); if (n?.trim()) { await supabase.from('fin_categories').update({ name: n.trim() }).eq('id', c.id); await reload() } }
+  const [managing, setManaging] = useState<Category | null>(null)
+  const visibleCats = categories.filter((c) => !c.merged_into)
+  // Duplicadas: mesmo nome (sem acento/maiúscula) e mesmo tipo.
+  const dupGroups = useMemo(() => {
+    const m = new Map<string, Category[]>()
+    for (const c of visibleCats) { const k = `${c.kind}|${finNorm(c.name)}`; m.set(k, [...(m.get(k) ?? []), c]) }
+    return [...m.values()].filter((g) => g.length > 1)
+  }, [visibleCats])
+  async function mergeGroup(g: Category[]) {
+    const [keep, ...rest] = [...g].sort((a, b) => Number(a.archived) - Number(b.archived))
+    for (const c of rest) { const { error } = await supabase.rpc('fin_merge_categories', { _from: c.id, _to: keep.id }); if (error) return setError(errorMessage(error)) }
+    await reload()
+  }
   async function archiveCat(c: Category) { await supabase.from('fin_categories').update({ archived: !c.archived }).eq('id', c.id); await reload() }
   const name = (list: { id: string; name: string }[], id: string | null) => list.find((x) => x.id === id)?.name
   return (
@@ -266,11 +279,19 @@ function SetupTab() {
       <section>
         <h3 className="mb-2 font-medium">Categorias</h3>
         {!readOnly && <div className="mb-2 flex gap-2"><select className="input max-w-[9rem] !py-1.5" value={newCat.kind} onChange={(e) => setNewCat({ ...newCat, kind: e.target.value as Category['kind'] })}><option value="despesa">Despesa</option><option value="receita">Receita</option><option value="transferencia">Transferência</option></select><input className="input !py-1.5" placeholder="Nova categoria" value={newCat.name} onChange={(e) => setNewCat({ ...newCat, name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && void addCat()} /><button className="btn-primary !py-1.5" onClick={() => void addCat()}><Plus className="size-4" /></button></div>}
+        {!readOnly && dupGroups.length > 0 && (
+          <div className="mb-3 space-y-1.5 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm dark:border-amber-900 dark:bg-amber-950/30">
+            <div className="font-medium text-amber-900 dark:text-amber-200">Categorias repetidas</div>
+            {dupGroups.map((g) => (
+              <div key={g[0].id} className="flex flex-wrap items-center gap-2"><span className="flex-1">{g.map((c) => c.name).join(' = ')} <span className="text-xs text-stone-500">({g[0].kind})</span></span><button className="btn-primary !px-2.5 !py-1 text-xs" onClick={() => void mergeGroup(g)}>Juntar em uma</button></div>
+            ))}
+          </div>
+        )}
         <div className="grid gap-3 sm:grid-cols-3">
           {(['despesa', 'receita', 'transferencia'] as const).map((k) => (
             <div key={k}><div className="mb-1 text-xs font-semibold uppercase tracking-wide text-stone-500">{k === 'despesa' ? 'Despesas' : k === 'receita' ? 'Receitas' : 'Transferências'}</div>
-              <ul className="space-y-1 text-sm">{categories.filter((c) => c.kind === k).map((c) => (
-                <li key={c.id} className={`flex items-center gap-1 rounded-lg px-2 py-1 ${c.archived ? 'opacity-50' : 'bg-stone-50 dark:bg-stone-800/50'}`}><span className="flex-1 truncate">{c.name}{!c.affects_balance && <span className="block text-[10px] text-sky-700 dark:text-sky-300">não altera o saldo</span>}</span>{!readOnly && k === 'transferencia' && <button className="text-[11px] text-stone-500 underline" title="Para aplicação automática que continua dentro da conta (ex.: BB Rende Fácil)" onClick={async () => { await supabase.from('fin_categories').update({ affects_balance: !c.affects_balance }).eq('id', c.id); await reload() }}>{c.affects_balance ? 'neutra?' : 'mexe no saldo?'}</button>}{!readOnly && <><button className="btn-ghost !p-0.5" onClick={() => void renameCat(c)} aria-label="Renomear"><Pencil className="size-3.5" /></button><button className="text-[11px] text-stone-500 underline" onClick={() => void archiveCat(c)}>{c.archived ? 'reativar' : 'ocultar'}</button></>}</li>
+              <ul className="space-y-1 text-sm">{visibleCats.filter((c) => c.kind === k).map((c) => (
+                <li key={c.id} className={`flex items-center gap-1 rounded-lg px-2 py-1 ${c.archived ? 'opacity-50' : 'bg-stone-50 dark:bg-stone-800/50'}`}><span className="flex-1 truncate">{c.name}{!c.affects_balance && <span className="block text-[10px] text-sky-700 dark:text-sky-300">não altera o saldo</span>}</span>{!readOnly && k === 'transferencia' && <button className="text-[11px] text-stone-500 underline" title="Para aplicação automática que continua dentro da conta (ex.: BB Rende Fácil)" onClick={async () => { await supabase.from('fin_categories').update({ affects_balance: !c.affects_balance }).eq('id', c.id); await reload() }}>{c.affects_balance ? 'neutra?' : 'mexe no saldo?'}</button>}{!readOnly && <><button className="btn-ghost !p-0.5" onClick={() => void renameCat(c)} aria-label="Renomear"><Pencil className="size-3.5" /></button><button className="btn-ghost !p-0.5" onClick={() => setManaging(c)} aria-label="Juntar ou excluir" title="Juntar ou excluir"><Trash2 className="size-3.5" /></button><button className="text-[11px] text-stone-500 underline" onClick={() => void archiveCat(c)}>{c.archived ? 'reativar' : 'ocultar'}</button></>}</li>
               ))}</ul></div>
           ))}
         </div>
@@ -290,6 +311,7 @@ function SetupTab() {
           </ul>
         )}
       </section>
+      {managing && <CategoryManager c={managing} onClose={() => setManaging(null)} onDone={async () => { setManaging(null); await reload() }} />}
       {payer && (
         <Modal title={payer.id ? 'Editar pagador' : 'Novo empregador / pagador'} onClose={() => setPayer(null)}>
           <form onSubmit={savePayer} className="space-y-3">
@@ -363,4 +385,57 @@ export function FinancePage({ ownerId, embedded = false }: { ownerId?: string; e
   const { session } = useAuth()
   const owner = ownerId ?? session!.user.id
   return <FinProvider owner={owner} readOnly={owner !== session?.user.id}><Inner embedded={embedded} /></FinProvider>
+}
+
+/** Juntar com outra categoria (move os lançamentos) ou excluir se não estiver em uso. */
+function CategoryManager({ c, onClose, onDone }: { c: Category; onClose: () => void; onDone: () => void }) {
+  const { categories, owner } = useFin()
+  const [uses, setUses] = useState<number | null>(null)
+  const [to, setTo] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    void Promise.all([
+      supabase.from('finance_transactions').select('id', { count: 'exact', head: true }).eq('owner_id', owner).eq('category_id', c.id),
+      supabase.from('fin_rules').select('id', { count: 'exact', head: true }).eq('owner_id', owner).eq('category_id', c.id),
+    ]).then(([a, b]) => setUses((a.count ?? 0) + (b.count ?? 0)))
+  }, [c.id, owner])
+  const targets = categories.filter((x) => x.id !== c.id && x.kind === c.kind && !x.merged_into && !x.archived)
+  async function merge() {
+    if (!to) return
+    setBusy(true); setError('')
+    const { error } = await supabase.rpc('fin_merge_categories', { _from: c.id, _to: to })
+    setBusy(false)
+    if (error) return setError(errorMessage(error))
+    onDone()
+  }
+  async function remove() {
+    if (!confirm(`Excluir a categoria "${c.name}"?`)) return
+    setBusy(true); setError('')
+    const { error } = await supabase.from('fin_categories').delete().eq('id', c.id)
+    setBusy(false)
+    if (error) return setError(errorMessage(error))
+    onDone()
+  }
+  return (
+    <Modal title={`Categoria "${c.name}"`} onClose={onClose}>
+      <div className="space-y-4 text-sm">
+        {uses === null ? <Spinner /> : <p className="text-stone-600 dark:text-stone-400">{uses ? `Usada em ${uses} lançamento(s)/regra(s).` : 'Não está sendo usada.'}</p>}
+        <div className="space-y-2 rounded-2xl border border-stone-200 p-3 dark:border-stone-800">
+          <div className="font-medium">Juntar com outra categoria</div>
+          <p className="text-xs text-stone-500">Tudo que usa "{c.name}" passa para a categoria escolhida, e esta some da lista.</p>
+          <div className="flex gap-2">
+            <select className="input !py-1.5" value={to} onChange={(e) => setTo(e.target.value)}><option value="">Juntar em…</option>{targets.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+            <button className="btn-primary !py-1.5" disabled={!to || busy} onClick={() => void merge()}>Juntar</button>
+          </div>
+        </div>
+        <div className="space-y-2 rounded-2xl border border-stone-200 p-3 dark:border-stone-800">
+          <div className="font-medium">Excluir</div>
+          {uses ? <p className="text-xs text-stone-500">Para excluir, primeiro junte com outra categoria (assim nenhum lançamento fica sem categoria).</p> : null}
+          <button className="btn-danger !py-1.5" disabled={busy || uses === null || uses > 0} onClick={() => void remove()}><Trash2 className="size-4" /> Excluir categoria</button>
+        </div>
+        {error && <Alert>{error}</Alert>}
+      </div>
+    </Modal>
+  )
 }

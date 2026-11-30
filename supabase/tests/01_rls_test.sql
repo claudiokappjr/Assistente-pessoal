@@ -1041,4 +1041,17 @@ insert into public.fin_accounts (id, name) values ('00000000-0000-0000-0000-0000
 select test.fails($$update public.fin_accounts set bank_id = '00000000-0000-0000-0000-0000000000a6' where id = '00000000-0000-0000-0000-0000000000a5'$$, 'Não liga conta a banco de outra pessoa');
 rollback;
 
+-- Juntar categorias duplicadas.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.fin_categories (id, name, kind) values ('00000000-0000-0000-0000-0000000000f1', 'Mercado', 'despesa'), ('00000000-0000-0000-0000-0000000000f2', 'Supermercado X', 'despesa'), ('00000000-0000-0000-0000-0000000000f3', 'Salário X', 'receita');
+insert into public.finance_transactions (kind, amount_cents, description, category_id, category) values ('despesa', 100, 'a', '00000000-0000-0000-0000-0000000000f1', 'Mercado'), ('despesa', 200, 'b', '00000000-0000-0000-0000-0000000000f1', 'Mercado');
+select test.ok(public.fin_merge_categories('00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000f2') = 2, 'Juntar move os lançamentos para a categoria certa');
+select test.ok((select archived and merged_into = '00000000-0000-0000-0000-0000000000f2' from public.fin_categories where id = '00000000-0000-0000-0000-0000000000f1'), 'Categoria juntada fica escondida');
+select test.fails($$select public.fin_merge_categories('00000000-0000-0000-0000-0000000000f2', '00000000-0000-0000-0000-0000000000f3')$$, 'Não junta despesa com receita');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select test.fails($$select public.fin_merge_categories('00000000-0000-0000-0000-0000000000f2', '00000000-0000-0000-0000-0000000000f1')$$, 'Ninguém junta categorias de outra pessoa');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'
