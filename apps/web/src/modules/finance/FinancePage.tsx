@@ -109,6 +109,20 @@ function StatementTab() {
     setRows((data ?? []) as Tx[])
   }, [flt, owner])
   useEffect(() => { setRows(null); void load() }, [load])
+  // Saldo da conta no fim do período (como no extrato do banco): só quando uma conta está filtrada.
+  const [closing, setClosing] = useState<{ at: string; cents: number } | null>(null)
+  useEffect(() => {
+    setClosing(null)
+    const a = accounts.find((x) => x.id === flt.account)
+    if (!a) return
+    let q = supabase.from('finance_transactions').select('kind, amount_cents, category_id').eq('account_id', a.id).eq('status', 'realizado').lte('occurred_on', flt.to).limit(50000)
+    if (a.opening_on) q = q.gt('occurred_on', a.opening_on)
+    void q.then(({ data }) => {
+      const neutral = new Set(categories.filter((c) => c.affects_balance === false).map((c) => c.id))
+      const cents = (data ?? []).reduce((s, t) => (t.category_id && neutral.has(t.category_id) ? s : s + (t.kind === 'receita' ? t.amount_cents : -t.amount_cents)), a.opening_balance_cents)
+      setClosing({ at: flt.to, cents })
+    })
+  }, [flt.account, flt.to, accounts, categories])
   const transfer = new Set(categories.filter((c) => c.kind === 'transferencia').map((c) => c.id))
   const counted = (rows ?? []).filter((t) => !t.category_id || !transfer.has(t.category_id))
   const inc = counted.filter((t) => t.kind === 'receita').reduce((s, t) => s + t.amount_cents, 0)
@@ -127,8 +141,10 @@ function StatementTab() {
         <input className="input !py-1.5" placeholder="Buscar…" value={flt.text} onChange={set('text')} />
       </div>
       <div className="flex flex-wrap items-center gap-3 text-sm">
-        <span>Entradas <b className="text-emerald-600">{money(inc)}</b></span><span>Saídas <b className="text-red-600">{money(out)}</b></span><span>Saldo <b>{money(inc - out)}</b></span>
-        <span className="text-xs text-stone-500">(transferências não contam)</span>
+        <span>Entradas <b className="text-emerald-600">{money(inc)}</b></span><span>Saídas <b className="text-red-600">{money(out)}</b></span><span>Resultado do período <b>{money(inc - out)}</b></span>
+        <span className="text-xs text-stone-500">(entradas − saídas; transferências não contam)</span>
+        {closing && <span className="basis-full rounded-xl bg-stone-100 px-3 py-2 dark:bg-stone-800">Saldo da conta em {br(closing.at)}: <b className="tabular-nums">{money(closing.cents)}</b> <span className="text-xs text-stone-500">— compare com o saldo do extrato do banco nesse dia</span></span>}
+        {!flt.account && <span className="basis-full text-xs text-stone-500">Para ver o saldo de uma conta numa data, escolha a conta e a data final.</span>}
         {!readOnly && <button className="btn-primary ml-auto !py-1.5" onClick={() => setEdit('novo')}><Plus className="size-4" /> Lançamento</button>}
       </div>
       {rows === null ? <Spinner className="size-6" /> : rows.length === 0 ? <p className="text-sm text-stone-500">Nenhum lançamento nesse filtro.</p> : (

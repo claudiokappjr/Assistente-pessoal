@@ -904,7 +904,7 @@ insert into public.fin_statement_lines (account_id, posted_on, amount_cents, des
   ('00000000-0000-0000-0000-0000000000f9', '2026-11-09', 20000, 'BB RENDE FACIL RESGATE', 'rf2'),
   ('00000000-0000-0000-0000-0000000000f9', '2026-11-30', 312, 'RENDE FACIL RENDIMENTO', 'rf3');
 select test.ok(public.fin_auto_reconcile('00000000-0000-0000-0000-0000000000f9') = 2, 'Aplicação e resgate do Rende Fácil conciliam sozinhos');
-select test.ok((select bool_and(not c.affects_balance) from public.finance_transactions t join public.fin_categories c on c.id = t.category_id where t.account_id = '00000000-0000-0000-0000-0000000000f9'), 'Ficam numa categoria que não mexe no saldo');
+select test.ok((select bool_and(c.kind = 'transferencia') from public.finance_transactions t join public.fin_categories c on c.id = t.category_id where t.account_id = '00000000-0000-0000-0000-0000000000f9'), 'Ficam como transferência (não contam como gasto/receita)');
 select test.ok((select status from public.fin_statement_lines where fitid = 'rf3') = 'pendente', 'Rendimento continua para você classificar');
 rollback;
 
@@ -1066,6 +1066,19 @@ insert into public.fin_statement_lines (id, account_id, posted_on, amount_cents,
 select public.fin_reconcile('00000000-0000-0000-0000-0000000000ea', (select id from public.fin_categories where kind = 'despesa' limit 1));
 select public.fin_auto_reconcile('00000000-0000-0000-0000-0000000000e9');
 select test.ok((select status from public.fin_statement_lines where id = '00000000-0000-0000-0000-0000000000eb') = 'conciliado', 'Regra aprendida concilia descrição parecida');
+rollback;
+
+-- Rende Fácil: conta no saldo da corrente e vira transferência para a conta do Rende Fácil.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select public.fin_seed_categories();
+insert into public.fin_accounts (id, name) values ('00000000-0000-0000-0000-0000000000d7', 'BB Corrente'), ('00000000-0000-0000-0000-0000000000d8', 'CDB Rende Fácil Banco do Brasil');
+insert into public.fin_statement_lines (id, account_id, posted_on, amount_cents, description, fitid) values
+  ('00000000-0000-0000-0000-0000000000d9', '00000000-0000-0000-0000-0000000000d7', '2026-01-20', 307101, 'BB Rende Fácil Rende Facil', 'rf1');
+select public.fin_auto_reconcile('00000000-0000-0000-0000-0000000000d7');
+select test.ok((select count(*) from public.finance_transactions where account_id = '00000000-0000-0000-0000-0000000000d8' and kind = 'despesa' and amount_cents = 307101) = 1, 'Resgate do Rende Fácil sai da conta do Rende Fácil');
+select test.ok((select affects_balance from public.fin_categories where name = 'Aplicação automática da conta (Rende Fácil)'), 'Rende Fácil conta no saldo da conta corrente');
 rollback;
 
 \echo 'TODOS OS TESTES PASSARAM'
