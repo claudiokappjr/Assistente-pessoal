@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, EmptyState, Spinner } from '../../components/ui'
 import { errorMessage, supabase } from '../../lib/supabase'
 import { money } from '../config'
+import { SearchSelect } from '../../components/SearchSelect'
 import { AccountPicker } from './AccountPicker'
 import { OpenItemsBox } from './Receivables'
 import { finNorm, Modal, useFin } from './data'
@@ -211,10 +212,8 @@ function SplitEditor({ l, start, onCancel, onDone }: { l: StatementLine; start: 
         <div key={i} className="space-y-1.5 rounded-lg bg-white p-2 dark:bg-stone-900">
           <div className="flex gap-1.5">
             <input inputMode="decimal" className="input !w-28 !py-1.5 tabular-nums" placeholder="Valor R$" value={p.amount} onChange={(e) => setAmount(i, e.target.value)} />
-            <select className="input !py-1.5" value={p.category_id} onChange={(e) => upd(i, { category_id: e.target.value })}>
-              <option value="">Categoria…</option>
-              {cats.map((x) => <option key={x.id} value={x.id}>{x.kind === 'transferencia' ? '↔ ' : ''}{x.name}</option>)}
-            </select>
+            <SearchSelect small className="min-w-0 flex-1" value={p.category_id} onChange={(v) => upd(i, { category_id: v })} placeholder="Categoria…"
+              options={cats.map((x) => ({ value: x.id, label: x.name, group: x.kind === 'transferencia' ? 'Transferências' : kind === 'despesa' ? 'Despesas' : 'Receitas' }))} />
             {parts.length > 2 && <button className="btn-ghost !p-1.5" onClick={() => setParts(parts.filter((_, j) => j !== i))} aria-label="Tirar parte"><Trash2 className="size-4" /></button>}
           </div>
           <input className="input !py-1.5" placeholder="Descrição (ex.: Juros)" value={p.description} onChange={(e) => upd(i, { description: e.target.value })} />
@@ -267,27 +266,25 @@ function LineRow({ l, rule, receivables, open, onDone, onDraft }: { l: Statement
   }
   useEffect(() => () => window.clearTimeout(timer.current), [])
   const [more, setMore] = useState(Boolean(rule?.asset_id || rule?.project_id || rule?.debt_id))
-  const [newCat, setNewCat] = useState<string | null>(null)
-  const [newPayer, setNewPayer] = useState<string | null>(null)
   const [split, setSplit] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const cats = categories.filter((x) => !x.archived && (x.kind === kind || x.kind === 'transferencia'))
 
-  async function addCategory() {
-    if (!newCat?.trim()) return
-    const { data, error } = await supabase.from('fin_categories').insert({ name: newCat.trim(), kind }).select('id').single()
-    if (error) return setError(errorMessage(error))
-    await reload(); setC({ ...c, category_id: data.id }); setNewCat(null)
+  async function addCategory(name: string) {
+    const { data, error } = await supabase.from('fin_categories').insert({ name, kind }).select('id').single()
+    if (error) { setError(errorMessage(error)); return }
+    await reload(); setC({ ...c, category_id: data.id })
+    return data.id as string
   }
   const selCat = categories.find((x) => x.id === c.category_id)
   // Transferência que mexe no saldo (não é aplicação automática): escolher a outra conta.
   const isTransfer = selCat?.kind === 'transferencia' && selCat.affects_balance !== false
-  async function addPayer() {
-    if (!newPayer?.trim()) return
-    const { data, error } = await supabase.from('fin_payers').insert({ name: newPayer.trim(), kind: 'empregador' }).select('id').single()
-    if (error) return setError(errorMessage(error))
-    await reload(); setC({ ...c, payer_id: data.id }); setNewPayer(null)
+  async function addPayer(name: string) {
+    const { data, error } = await supabase.from('fin_payers').insert({ name, kind: 'empregador' }).select('id').single()
+    if (error) { setError(errorMessage(error)); return }
+    await reload(); setC({ ...c, payer_id: data.id })
+    return data.id as string
   }
   async function reconcile() {
     if (!c.category_id) return setError('Escolha a categoria.')
@@ -310,16 +307,10 @@ function LineRow({ l, rule, receivables, open, onDone, onDraft }: { l: Statement
       {kind === 'receita' && <ReceivableBox l={l} receivables={receivables} onDone={onDone} />}
       <OpenItemsBox l={l} open={open} onDone={onDone} />
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
-        {newCat === null ? (
-          <select className="input !py-1.5" value={c.category_id} onChange={(e) => e.target.value === '__new' ? setNewCat('') : setC({ ...c, category_id: e.target.value })}>
-            <option value="">Categoria…</option>
-            <optgroup label={kind === 'despesa' ? 'Despesas' : 'Receitas'}>{cats.filter((x) => x.kind === kind).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}</optgroup>
-            <optgroup label="Transferências (não contam como gasto/receita)">{cats.filter((x) => x.kind === 'transferencia').map((x) => <option key={x.id} value={x.id}>{x.name}{x.affects_balance ? '' : ' — não altera o saldo'}</option>)}</optgroup>
-            <option value="__new">+ Nova categoria…</option>
-          </select>
-        ) : (
-          <div className="flex gap-1"><input autoFocus className="input !py-1.5" placeholder={`Nova categoria de ${kind}`} value={newCat} onChange={(e) => setNewCat(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void addCategory()} /><button className="btn-primary !px-2.5" onClick={() => void addCategory()}><Check className="size-4" /></button><button className="btn-ghost !px-2" onClick={() => setNewCat(null)}>✕</button></div>
-        )}
+        <SearchSelect small value={c.category_id} onChange={(v) => setC({ ...c, category_id: v })} placeholder="Categoria…" createLabel={`Nova categoria de ${kind}`}
+          options={[...cats.filter((x) => x.kind === kind).map((x) => ({ value: x.id, label: x.name, group: kind === 'despesa' ? 'Despesas' : 'Receitas' })),
+            ...cats.filter((x) => x.kind === 'transferencia').map((x) => ({ value: x.id, label: x.name, group: 'Transferências (não contam como gasto/receita)', hint: x.affects_balance ? undefined : 'não altera o saldo' }))]}
+          onCreate={addCategory} />
         <input className="input !py-1.5" placeholder="Descrição (opcional, ex.: Mercado)" value={c.description} onChange={(e) => setC({ ...c, description: e.target.value })} />
         {isTransfer && (
           <div className="sm:col-span-2">
@@ -327,26 +318,21 @@ function LineRow({ l, rule, receivables, open, onDone, onDraft }: { l: Statement
             <AccountPicker value={c.transfer_account_id} onChange={(id) => setC({ ...c, transfer_account_id: id })} exclude={l.account_id} placeholder="Escolher a outra conta…" />
           </div>
         )}
-        {kind === 'receita' && (newPayer === null ? (
-          <select className="input !py-1.5 sm:col-span-2" value={c.payer_id} onChange={(e) => e.target.value === '__new' ? setNewPayer('') : setC({ ...c, payer_id: e.target.value })}>
-            <option value="">Recebido de… (empregador, cliente — opcional)</option>
-            {payers.filter((p) => !p.archived).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            <option value="__new">+ Novo empregador / pagador…</option>
-          </select>
-        ) : (
-          <div className="flex gap-1 sm:col-span-2"><input autoFocus className="input !py-1.5" placeholder="Nome do empregador ou pagador" value={newPayer} onChange={(e) => setNewPayer(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void addPayer()} /><button className="btn-primary !px-2.5" onClick={() => void addPayer()}><Check className="size-4" /></button><button className="btn-ghost !px-2" onClick={() => setNewPayer(null)}>✕</button></div>
-        ))}
+        {kind === 'receita' && (
+          <SearchSelect small className="sm:col-span-2" value={c.payer_id} onChange={(v) => setC({ ...c, payer_id: v })} placeholder="Recebido de… (empregador, cliente — opcional)" createLabel="Novo empregador / pagador"
+            options={payers.filter((p) => !p.archived).map((p) => ({ value: p.id, label: p.name }))} onCreate={addPayer} />
+        )}
       </div>
       {more ? (
         <div className="mt-2 grid gap-2 sm:grid-cols-3">
-          <select className="input !py-1.5" value={c.asset_id} onChange={(e) => setC({ ...c, asset_id: e.target.value })}><option value="">Bem do patrimônio…</option>{assets.filter((a) => a.status === 'ativo').map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
+          <SearchSelect small value={c.asset_id} onChange={(v) => setC({ ...c, asset_id: v })} placeholder="Bem do patrimônio…" options={assets.filter((a) => a.status === 'ativo').map((a) => ({ value: a.id, label: a.name }))} />
           {c.asset_id ? (
             <select className="input !py-1.5" value={c.asset_entry_kind} onChange={(e) => setC({ ...c, asset_entry_kind: e.target.value })}>
               <option value="">{kind === 'despesa' ? 'Compra / aporte' : 'Rendimento / receita'} (padrão)</option>
               {(['compra', 'venda', 'rendimento', 'despesa'] as const).map((k) => <option key={k} value={k}>{ENTRY_KINDS[k]}</option>)}
             </select>
-          ) : <select className="input !py-1.5" value={c.project_id} onChange={(e) => setC({ ...c, project_id: e.target.value })}><option value="">Projeto…</option>{projects.filter((p) => p.status === 'ativo').map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
-          {kind === 'despesa' && <select className="input !py-1.5" value={c.debt_id} onChange={(e) => setC({ ...c, debt_id: e.target.value })}><option value="">Parcela de dívida…</option>{debts.filter((d) => d.status === 'ativa').map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>}
+          ) : <SearchSelect small value={c.project_id} onChange={(v) => setC({ ...c, project_id: v })} placeholder="Projeto…" options={projects.filter((p) => p.status === 'ativo').map((p) => ({ value: p.id, label: p.name }))} />}
+          {kind === 'despesa' && <SearchSelect small value={c.debt_id} onChange={(v) => setC({ ...c, debt_id: v })} placeholder="Parcela de dívida…" options={debts.filter((d) => d.status === 'ativa').map((d) => ({ value: d.id, label: d.name }))} />}
         </div>
       ) : <button className="mt-2 flex items-center gap-1 text-xs text-brand-700 underline dark:text-brand-300" onClick={() => setMore(true)}><Link2 className="size-3.5" /> Ligar a um bem, projeto ou dívida</button>}
       {error && <div className="mt-2"><Alert>{error}</Alert></div>}

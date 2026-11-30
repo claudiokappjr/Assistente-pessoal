@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Building2, CalendarClock, FolderKanban, Landmark, LayoutDashboard, List, Pencil, Plus, Settings2, Sparkles, Trash2, WalletCards } from 'lucide-react'
+import { ArrowLeftRight, Building2, CalendarClock, Search, FolderKanban, Landmark, LayoutDashboard, List, Pencil, Plus, Settings2, Sparkles, Trash2, WalletCards } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
@@ -7,6 +7,7 @@ import { Alert, EmptyState, PageHeader, Spinner } from '../../components/ui'
 import { errorMessage, supabase } from '../../lib/supabase'
 import { money, todayISO } from '../config'
 import { BarChart, useCountUp, useShown } from '../wellness/charts'
+import { SearchSelect } from '../../components/SearchSelect'
 import { FinProvider, finNorm, Modal, useFin } from './data'
 import { AssetsTab, DebtsTab, debtBalance, ProjectsTab } from './Patrimony'
 import { ReconcileTab } from './Reconcile'
@@ -73,7 +74,7 @@ function TxForm({ initial, onClose, onSaved }: { initial: Tx | null; onClose: ()
         </div>
         {f.status === 'previsto' && <label className="block"><span className="label">Vencimento</span><input type="date" className="input" value={f.due_on} onChange={set('due_on')} /></label>}
         <div className="grid grid-cols-2 gap-2">
-          <select className="input" value={f.category_id} onChange={set('category_id')}><option value="">Categoria…</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.kind === 'transferencia' ? '↔ ' : ''}{c.name}</option>)}</select>
+          <SearchSelect value={f.category_id} onChange={(v) => setF((x) => ({ ...x, category_id: v }))} placeholder="Categoria…" options={cats.map((c) => ({ value: c.id, label: c.name, group: c.kind === 'transferencia' ? 'Transferências' : undefined }))} />
           <select className="input" value={f.account_id} onChange={set('account_id')}><option value="">Conta…</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
         </div>
         <div className="grid grid-cols-3 gap-2">
@@ -120,9 +121,9 @@ function StatementTab() {
         <select className="input !py-1.5" value={flt.account} onChange={set('account')}><option value="">Todas as contas</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}<option value="sem">Sem conta</option></select>
         <input type="date" className="input !py-1.5" value={flt.from} onChange={set('from')} />
         <input type="date" className="input !py-1.5" value={flt.to} onChange={set('to')} />
-        <select className="input !py-1.5" value={flt.category} onChange={set('category')}><option value="">Todas as categorias</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}<option value="sem">Sem categoria</option></select>
+        <SearchSelect small value={flt.category} onChange={(v) => setFlt((x) => ({ ...x, category: v }))} placeholder="Todas as categorias" options={[{ value: 'sem', label: 'Sem categoria' }, ...categories.filter((c) => !c.merged_into).map((c) => ({ value: c.id, label: c.name, group: c.kind === 'despesa' ? 'Despesas' : c.kind === 'receita' ? 'Receitas' : 'Transferências' }))]} />
         <select className="input !py-1.5" value={flt.status} onChange={set('status')}><option value="">Realizados e previstos</option><option value="realizado">Realizados</option><option value="previsto">Previstos</option></select>
-        <select className="input !py-1.5" value={flt.payer} onChange={set('payer')}><option value="">Todos os pagadores</option>{payers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+        <SearchSelect small value={flt.payer} onChange={(v) => setFlt((x) => ({ ...x, payer: v }))} placeholder="Todos os pagadores" options={payers.map((p) => ({ value: p.id, label: p.name }))} />
         <input className="input !py-1.5" placeholder="Buscar…" value={flt.text} onChange={set('text')} />
       </div>
       <div className="flex flex-wrap items-center gap-3 text-sm">
@@ -242,7 +243,9 @@ function SetupTab() {
   async function addCat() { if (!newCat.name.trim()) return; const { error } = await supabase.from('fin_categories').insert({ name: newCat.name.trim(), kind: newCat.kind }); if (error) setError(errorMessage(error)); else { setNewCat({ ...newCat, name: '' }); await reload() } }
   async function renameCat(c: Category) { const n = prompt('Novo nome da categoria', c.name); if (n?.trim()) { await supabase.from('fin_categories').update({ name: n.trim() }).eq('id', c.id); await reload() } }
   const [managing, setManaging] = useState<Category | null>(null)
+  const [catQ, setCatQ] = useState('')
   const visibleCats = categories.filter((c) => !c.merged_into)
+  const listedCats = visibleCats.filter((c) => !catQ.trim() || finNorm(c.name).includes(finNorm(catQ)))
   // Duplicadas: mesmo nome (sem acento/maiúscula) e mesmo tipo.
   const dupGroups = useMemo(() => {
     const m = new Map<string, Category[]>()
@@ -279,6 +282,7 @@ function SetupTab() {
       <section>
         <h3 className="mb-2 font-medium">Categorias</h3>
         {!readOnly && <div className="mb-2 flex gap-2"><select className="input max-w-[9rem] !py-1.5" value={newCat.kind} onChange={(e) => setNewCat({ ...newCat, kind: e.target.value as Category['kind'] })}><option value="despesa">Despesa</option><option value="receita">Receita</option><option value="transferencia">Transferência</option></select><input className="input !py-1.5" placeholder="Nova categoria" value={newCat.name} onChange={(e) => setNewCat({ ...newCat, name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && void addCat()} /><button className="btn-primary !py-1.5" onClick={() => void addCat()}><Plus className="size-4" /></button></div>}
+        <div className="relative mb-2"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-stone-400" /><input className="input !py-1.5 pl-9" placeholder="Buscar categoria…" value={catQ} onChange={(e) => setCatQ(e.target.value)} /></div>
         {!readOnly && dupGroups.length > 0 && (
           <div className="mb-3 space-y-1.5 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm dark:border-amber-900 dark:bg-amber-950/30">
             <div className="font-medium text-amber-900 dark:text-amber-200">Categorias repetidas</div>
@@ -290,7 +294,7 @@ function SetupTab() {
         <div className="grid gap-3 sm:grid-cols-3">
           {(['despesa', 'receita', 'transferencia'] as const).map((k) => (
             <div key={k}><div className="mb-1 text-xs font-semibold uppercase tracking-wide text-stone-500">{k === 'despesa' ? 'Despesas' : k === 'receita' ? 'Receitas' : 'Transferências'}</div>
-              <ul className="space-y-1 text-sm">{visibleCats.filter((c) => c.kind === k).map((c) => (
+              <ul className="space-y-1 text-sm">{listedCats.filter((c) => c.kind === k).map((c) => (
                 <li key={c.id} className={`flex items-center gap-1 rounded-lg px-2 py-1 ${c.archived ? 'opacity-50' : 'bg-stone-50 dark:bg-stone-800/50'}`}><span className="flex-1 truncate">{c.name}{!c.affects_balance && <span className="block text-[10px] text-sky-700 dark:text-sky-300">não altera o saldo</span>}</span>{!readOnly && k === 'transferencia' && <button className="text-[11px] text-stone-500 underline" title="Para aplicação automática que continua dentro da conta (ex.: BB Rende Fácil)" onClick={async () => { await supabase.from('fin_categories').update({ affects_balance: !c.affects_balance }).eq('id', c.id); await reload() }}>{c.affects_balance ? 'neutra?' : 'mexe no saldo?'}</button>}{!readOnly && <><button className="btn-ghost !p-0.5" onClick={() => void renameCat(c)} aria-label="Renomear"><Pencil className="size-3.5" /></button><button className="btn-ghost !p-0.5" onClick={() => setManaging(c)} aria-label="Juntar ou excluir" title="Juntar ou excluir"><Trash2 className="size-3.5" /></button><button className="text-[11px] text-stone-500 underline" onClick={() => void archiveCat(c)}>{c.archived ? 'reativar' : 'ocultar'}</button></>}</li>
               ))}</ul></div>
           ))}

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { Alert, EmptyState, Spinner } from '../../components/ui'
 import { errorMessage, supabase } from '../../lib/supabase'
 import { money, todayISO } from '../config'
+import { SearchSelect } from '../../components/SearchSelect'
 import { AccountPicker } from './AccountPicker'
 import { Modal, useFin } from './data'
 import { br, centsToInput, parseMoney, type StatementLine, type Tx } from './lib'
@@ -75,10 +76,10 @@ export function OpenItemForm({ kind, initial, line, onClose, onSaved }: { kind: 
           </label>
         )}
         <div className="grid grid-cols-2 gap-2">
-          <select className="input" value={f.category_id} onChange={set('category_id')}><option value="">Categoria…</option>{cats.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+          <SearchSelect value={f.category_id} onChange={(v) => setF((x) => ({ ...x, category_id: v }))} placeholder="Categoria…" options={cats.map((c) => ({ value: c.id, label: c.name }))} />
           {kind === 'receita'
-            ? <select className="input" value={f.payer_id} onChange={set('payer_id')}><option value="">Quem vai pagar…</option>{payers.filter((p) => !p.archived).map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-            : <select className="input" value={f.project_id} onChange={set('project_id')}><option value="">Projeto…</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
+            ? <SearchSelect value={f.payer_id} onChange={(v) => setF((x) => ({ ...x, payer_id: v }))} placeholder="Quem vai pagar…" options={payers.filter((p) => !p.archived).map((p) => ({ value: p.id, label: p.name }))} />
+            : <SearchSelect value={f.project_id} onChange={(v) => setF((x) => ({ ...x, project_id: v }))} placeholder="Projeto…" options={projects.map((p) => ({ value: p.id, label: p.name }))} />}
         </div>
         <textarea className="input min-h-14" placeholder="Observações" value={f.notes} onChange={set('notes')} />
         {lineMatches && !initial && (

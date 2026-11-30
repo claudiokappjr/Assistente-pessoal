@@ -6,3 +6,4 @@
 - Nunca colocar chaves secretas no frontend. Nunca exibir dados simulados como reais; módulo não pronto = "Em construção".
 - Admin não acessa conteúdo clínico: tabelas sensíveis não têm política para admin.
 - Novas tabelas de módulos pessoais: coluna `owner_id`, RLS por dono + `private.has_consent(owner_id, '<modulo>')` para profissionais.
+- Toda lista de escolha que pode crescer (categorias, contas, pagadores, projetos etc.) usa busca: componente `SearchSelect` (ou `AccountPicker` para contas). Listas longas na tela também ganham campo de busca.
