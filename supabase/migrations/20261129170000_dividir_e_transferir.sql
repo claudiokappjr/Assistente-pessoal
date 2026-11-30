@@ -55,23 +55,6 @@ end $$;
 revoke all on function public.fin_reconcile_split(uuid, jsonb) from public, anon;
 grant execute on function public.fin_reconcile_split(uuid, jsonb) to authenticated;
 
--- Desfazer também remove todas as partes de uma linha dividida.
-create or replace function public.fin_unreconcile(_line uuid)
-returns void language plpgsql security invoker set search_path = '' as $$
-declare txs uuid[];
-begin
-  select array_remove(array_agg(distinct t), null) into txs from (
-    select transaction_id as t from public.fin_statement_lines where id = _line and owner_id = (select auth.uid())
-    union all
-    select id from public.finance_transactions where statement_line_id = _line and owner_id = (select auth.uid())
-  ) x;
-  update public.fin_statement_lines set status = 'pendente', transaction_id = null where id = _line and owner_id = (select auth.uid());
-  if coalesce(array_length(txs, 1), 0) > 0 then
-    update public.pro_appointments set payment_status = 'pendente', transaction_id = null where transaction_id = any(txs) and owner_id = (select auth.uid());
-    update public.client_credits set paid = false, transaction_id = null where transaction_id = any(txs) and owner_id = (select auth.uid());
-    delete from public.finance_transactions where id = any(txs) and owner_id = (select auth.uid());
-  end if;
-end $$;
 
 -- Mover extrato leva junto as partes das linhas divididas.
 create or replace function public.fin_move_import(_import uuid, _account uuid)
