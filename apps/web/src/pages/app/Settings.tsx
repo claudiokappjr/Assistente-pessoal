@@ -115,6 +115,16 @@ function WhatsappSection() {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [code, setCode] = useState<{ id: string; code: string } | null>(null)
+  const [mode, setMode] = useState<'economico' | 'completo' | null>(null)
+  useEffect(() => {
+    void supabase.from('profiles').select('whatsapp_reply_mode').eq('id', session!.user.id).maybeSingle()
+      .then(({ data }) => setMode((data?.whatsapp_reply_mode as 'economico' | 'completo') ?? 'economico'))
+  }, [session])
+  async function changeMode(m: 'economico' | 'completo') {
+    setMode(m)
+    const { error } = await supabase.from('profiles').update({ whatsapp_reply_mode: m }).eq('id', session!.user.id)
+    if (error) setError(errorMessage(error))
+  }
 
   const load = () => supabase.from('whatsapp_identities').select('id, user_id, phone_e164, verified_at, created_at').eq('user_id', session!.user.id).order('created_at')
     .then(({ data }) => setItems((data ?? []) as WhatsappIdentity[]))
@@ -183,6 +193,22 @@ function WhatsappSection() {
           </li>
         ))}
       </ul>
+      {mode && (
+        <div className="mt-4">
+          <div className="mb-1.5 text-sm font-medium">Como o assistente responde</div>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {([
+              ['economico', 'Econômico (recomendado)', 'Salva direto e só reage na sua mensagem: ✅ salvo · 📥 ficou na Caixa de entrada para revisar. Texto só quando você pergunta algo.'],
+              ['completo', 'Completo', 'Responde com um resumo e pede para tocar em Confirmar. Gera mais mensagens.'],
+            ] as const).map(([k, t, d]) => (
+              <button type="button" key={k} onClick={() => void changeMode(k)} className={`rounded-xl border p-3 text-left text-sm ${mode === k ? 'border-brand-500 bg-brand-50 dark:bg-brand-900/30' : 'border-stone-200 dark:border-stone-700'}`}>
+                <div className="font-medium">{mode === k ? '● ' : '○ '}{t}</div><div className="mt-0.5 text-xs text-stone-500">{d}</div>
+              </button>
+            ))}
+          </div>
+          <p className="mt-1.5 text-xs text-stone-500">Algo foi salvo errado? Corrija ou apague na Caixa de entrada do app.</p>
+        </div>
+      )}
       <form onSubmit={add} className="mt-3 flex flex-wrap gap-2">
         <input className="input max-w-xs flex-1" placeholder="(65) 99999-0000" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} required />
         <button className="btn-outline" disabled={busy}>{busy && <Spinner />} Adicionar número</button>

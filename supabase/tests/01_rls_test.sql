@@ -1096,4 +1096,14 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
 select test.ok((select count(*) from public.whatsapp_identities where phone_e164 = '+5542999990001') = 1, 'Cliente vê o número cadastrado para ele');
 rollback;
 
+-- Modo de resposta do WhatsApp: padrão econômico; a pessoa muda o próprio.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select test.ok((select whatsapp_reply_mode from public.profiles where id = '00000000-0000-0000-0000-00000000000a') = 'economico', 'WhatsApp começa no modo econômico');
+update public.profiles set whatsapp_reply_mode = 'completo' where id = '00000000-0000-0000-0000-00000000000a';
+select test.ok((select whatsapp_reply_mode from public.profiles where id = '00000000-0000-0000-0000-00000000000a') = 'completo', 'Pessoa escolhe respostas completas');
+select test.fails($$update public.profiles set whatsapp_reply_mode = 'gratis' where id = '00000000-0000-0000-0000-00000000000a'$$, 'Só aceita modos conhecidos');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

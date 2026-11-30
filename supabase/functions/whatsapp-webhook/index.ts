@@ -51,6 +51,8 @@ async function send(to: string, payload: Record<string, unknown>) {
   }
 }
 const sendText = (to: string, body: string) => send(to, { type: 'text', text: { body: body.slice(0, 4000), preview_url: false } })
+/** Reação (emoji) na mensagem da pessoa: confirma sem mandar texto (economia de mensagens cobradas). */
+const react = (to: string, messageId: string, emoji: string) => send(to, { type: 'reaction', reaction: { message_id: messageId, emoji } })
 const sendButtons = (to: string, body: string, buttons: { id: string; title: string }[]) =>
   send(to, {
     type: 'interactive',
@@ -154,6 +156,27 @@ async function handle(m: WaMessage) {
 
   const reply = String(r.body.reply ?? 'Entendi.')
   const confirmable = Number(r.body.confirmable ?? 0)
+  const draftsN = Number(r.body.drafts ?? 0)
+
+  // Modo econômico (padrão): registro entendido é salvo direto e a resposta é só uma reação.
+  // Texto só quando a pessoa fez uma pergunta ou algo deu errado.
+  const { data: prof } = await db.from('profiles').select('whatsapp_reply_mode').eq('id', userId).maybeSingle()
+  if ((prof?.whatsapp_reply_mode ?? 'economico') === 'economico' && (confirmable > 0 || draftsN > 0)) {
+    if (confirmable > 0) {
+      const { data: drafts } = await db.from('assistant_drafts').select('id, module_key, ambiguity')
+        .eq('owner_id', userId).eq('message_id', r.body.message_id).eq('status', 'pending')
+      // Só salva direto o que foi entendido sem dúvida; o resto espera na Caixa de entrada.
+      const ok = (drafts ?? []).filter((d) => d.module_key && !d.ambiguity)
+      if (ok.length) {
+        const { error } = await db.from('assistant_drafts').update({ status: 'confirmed', decided_at: new Date().toISOString() }).in('id', ok.map((d) => d.id))
+        if (error) { console.error('auto-confirm', error.message); return sendText(to, 'Não consegui salvar agora. Confira na Caixa de entrada do app.') }
+      }
+      // ✅ = tudo salvo; 📥 = parte ficou na Caixa de entrada para revisar no app.
+      return react(to, m.id, (drafts ?? []).length > ok.length ? '📥' : '✅')
+    }
+    return react(to, m.id, '📥')
+  }
+
   if (confirmable > 0) {
     return sendButtons(to, `${reply}\n\nPosso salvar?`, [
       { id: `ok:${r.body.message_id}`, title: 'Confirmar' },
