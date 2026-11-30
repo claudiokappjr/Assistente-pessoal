@@ -13,7 +13,7 @@ import { AssetsTab, DebtsTab, debtBalance, ProjectsTab } from './Patrimony'
 import { ReconcileTab } from './Reconcile'
 import { BankSelect } from './AccountPicker'
 import { OpenItemsTab } from './Receivables'
-import { ACCOUNT_KINDS, br, centsToInput, groupOf, parseMoney, PAYER_KINDS, position, type Account, type Category, type Payer, type PayerKind, type Rule, type Tx } from './lib'
+import { assetOptions, ACCOUNT_KINDS, br, centsToInput, groupOf, parseMoney, PAYER_KINDS, position, type Account, type Category, type Payer, type PayerKind, type Rule, type Tx } from './lib'
 
 const TABS = [
   { key: 'resumo', label: 'Resumo', icon: LayoutDashboard },
@@ -78,9 +78,9 @@ function TxForm({ initial, onClose, onSaved }: { initial: Tx | null; onClose: ()
           <select className="input" value={f.account_id} onChange={set('account_id')}><option value="">Conta…</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
         </div>
         <div className="grid grid-cols-3 gap-2">
-          <select className="input" value={f.asset_id} onChange={set('asset_id')}><option value="">Bem…</option>{assets.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
-          <select className="input" value={f.project_id} onChange={set('project_id')}><option value="">Projeto…</option>{projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-          <select className="input" value={f.debt_id} onChange={set('debt_id')}><option value="">Dívida…</option>{debts.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+          <SearchSelect collapsible value={f.asset_id} onChange={(v) => setF((x) => ({ ...x, asset_id: v }))} placeholder="Bem…" options={assetOptions(assets)} />
+          <SearchSelect value={f.project_id} onChange={(v) => setF((x) => ({ ...x, project_id: v }))} placeholder="Projeto…" options={projects.map((p) => ({ value: p.id, label: p.name }))} />
+          <SearchSelect value={f.debt_id} onChange={(v) => setF((x) => ({ ...x, debt_id: v }))} placeholder="Dívida…" options={debts.map((d) => ({ value: d.id, label: d.name }))} />
         </div>
         {f.kind === 'receita' && <select className="input" value={f.payer_id} onChange={set('payer_id')}><option value="">Recebido de… (empregador, cliente — opcional)</option>{payers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
         <input className="input" placeholder="Forma de pagamento (opcional)" value={f.payment_method} onChange={set('payment_method')} />

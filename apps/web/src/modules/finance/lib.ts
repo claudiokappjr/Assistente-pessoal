@@ -161,3 +161,12 @@ export function parseCSV(text: string): Parsed {
   }).filter((l) => l.posted_on && l.amount_cents)
   return { lines: withFitids(lines, 'csv') }
 }
+
+/** Bens agrupados por tipo (Imóveis, Ações, Veículos…) para as listas de escolha, na ordem do patrimônio. */
+export function assetOptions(assets: { id: string; name: string; kind: string; status: string }[], prefix = '') {
+  const order = new Map(ASSET_GROUPS.map((g, i) => [g.key, i]))
+  return assets.filter((a) => a.status === 'ativo')
+    .map((a) => { const g = groupOf(a.kind); return { value: `${prefix}${a.id}`, label: a.name, group: g.label, hint: g.kinds.find(([k]) => k === a.kind)?.[1], o: order.get(g.key) ?? 99 } })
+    .sort((x, y) => x.o - y.o || x.label.localeCompare(y.label))
+    .map(({ o: _o, ...rest }) => rest)
+}

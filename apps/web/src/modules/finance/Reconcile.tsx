@@ -8,7 +8,7 @@ import { AccountPicker } from './AccountPicker'
 import { OpenItemsBox } from './Receivables'
 import { makeSuggester, type Suggestion } from './suggest'
 import { finNorm, Modal, useFin } from './data'
-import { br, centsToInput, decodeFile, ENTRY_KINDS, parseMoney, type Tx, parseCSV, parseOFX, withFitids, type Parsed, type Rule, type StatementLine } from './lib'
+import { assetOptions, br, centsToInput, decodeFile, ENTRY_KINDS, parseMoney, type Tx, parseCSV, parseOFX, withFitids, type Parsed, type Rule, type StatementLine } from './lib'
 
 /** Consulta ou pacote ainda não pago (profissional). */
 export interface Receivable { kind: 'consulta' | 'pacote'; id: string; label: string; date: string; amount_cents: number }
@@ -219,12 +219,12 @@ function SplitEditor({ l, start, onCancel, onDone }: { l: StatementLine; start: 
           </div>
           <input className="input !py-1.5" placeholder="Descrição (ex.: Juros)" value={p.description} onChange={(e) => upd(i, { description: e.target.value })} />
           <div className="flex gap-1.5">
-            <select className="input !py-1.5" value={p.link} onChange={(e) => upd(i, { link: e.target.value })}>
-              <option value="">Ligar a (opcional)…</option>
-              {kind === 'despesa' && debts.filter((d) => d.status === 'ativa').length > 0 && <optgroup label="Dívidas">{debts.filter((d) => d.status === 'ativa').map((d) => <option key={d.id} value={`d:${d.id}`}>{d.name}</option>)}</optgroup>}
-              {assets.filter((a) => a.status === 'ativo').length > 0 && <optgroup label="Bens">{assets.filter((a) => a.status === 'ativo').map((a) => <option key={a.id} value={`a:${a.id}`}>{a.name}</option>)}</optgroup>}
-              {projects.filter((x) => x.status === 'ativo').length > 0 && <optgroup label="Projetos">{projects.filter((x) => x.status === 'ativo').map((x) => <option key={x.id} value={`p:${x.id}`}>{x.name}</option>)}</optgroup>}
-            </select>
+            <SearchSelect small collapsible className="min-w-0 flex-1" value={p.link} onChange={(v) => upd(i, { link: v })} placeholder="Ligar a (opcional)…"
+              options={[
+                ...(kind === 'despesa' ? debts.filter((d) => d.status === 'ativa').map((d) => ({ value: `d:${d.id}`, label: d.name, group: 'Dívidas' })) : []),
+                ...assetOptions(assets, 'a:').map((o) => ({ ...o, group: `Bens · ${o.group}` })),
+                ...projects.filter((x) => x.status === 'ativo').map((x) => ({ value: `p:${x.id}`, label: x.name, group: 'Projetos' })),
+              ]} />
             {p.link.startsWith('d:') && (
               <select className="input !w-auto !py-1.5" value={p.debt_part} onChange={(e) => upd(i, { debt_part: e.target.value as Part['debt_part'] })}>
                 <option value="capital">Capital (abate a dívida)</option><option value="juros">Juros / encargos</option>
@@ -326,7 +326,7 @@ function LineRow({ l, rule, receivables, open, onDone, onDraft }: { l: Statement
       </div>
       {more ? (
         <div className="mt-2 grid gap-2 sm:grid-cols-3">
-          <SearchSelect small value={c.asset_id} onChange={(v) => setC({ ...c, asset_id: v })} placeholder="Bem do patrimônio…" options={assets.filter((a) => a.status === 'ativo').map((a) => ({ value: a.id, label: a.name }))} />
+          <SearchSelect small value={c.asset_id} onChange={(v) => setC({ ...c, asset_id: v })} placeholder="Bem do patrimônio…" collapsible options={assetOptions(assets)} />
           {c.asset_id ? (
             <select className="input !py-1.5" value={c.asset_entry_kind} onChange={(e) => setC({ ...c, asset_entry_kind: e.target.value })}>
               <option value="">{kind === 'despesa' ? 'Compra / aporte' : 'Rendimento / receita'} (padrão)</option>

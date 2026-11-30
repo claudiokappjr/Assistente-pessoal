@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Plus, Search, X } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Plus, Search, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 
 export interface SearchOption { value: string; label: string; group?: string; hint?: string }
@@ -9,10 +9,14 @@ const norm = (t: string) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,
  * Lista de escolha com busca (padrão do app para qualquer lista que possa crescer).
  * Opcional: "+ criar" com o texto digitado.
  */
-export function SearchSelect({ value, onChange, options, placeholder = 'Escolher…', createLabel, onCreate, small = false, clearable = true, className = '' }: {
+export function SearchSelect({ value, onChange, options, placeholder = 'Escolher…', createLabel, onCreate, small = false, clearable = true, className = '', collapsible = false }: {
   value: string; onChange: (v: string) => void; options: SearchOption[]; placeholder?: string
   createLabel?: string; onCreate?: (text: string) => Promise<string | void> | void; small?: boolean; clearable?: boolean; className?: string
+  /** Grupos fechados (só o nome e a quantidade); toque para abrir. Com busca, abrem sozinhos. */
+  collapsible?: boolean
 }) {
+  const [openGroups, setOpenGroups] = useState<Set<string>>(new Set())
+  const toggleGroup = (g: string) => setOpenGroups((s) => { const n = new Set(s); if (n.has(g)) n.delete(g); else n.add(g); return n })
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const box = useRef<HTMLDivElement>(null)
@@ -53,17 +57,22 @@ export function SearchSelect({ value, onChange, options, placeholder = 'Escolher
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (list.length === 1) pick(list[0].value); else if (!list.length && onCreate) void create() } if (e.key === 'Escape') setOpen(false) }} />
             </div>
           </div>
-          {groups.map(([g, os]) => (
-            <div key={g}>
-              {g && <div className="px-2 pb-0.5 pt-2 text-[11px] font-semibold uppercase tracking-wide text-stone-500">{g}</div>}
-              {os.map((o) => (
+          {groups.map(([g, os]) => {
+            const isOpen = !collapsible || !g || !!q.trim() || openGroups.has(g) || groups.length === 1 || os.some((o) => o.value === value)
+            return (
+            <div key={g} className={collapsible && g ? 'border-b border-stone-100 last:border-0 dark:border-stone-800' : ''}>
+              {g && (collapsible
+                ? <button type="button" onClick={() => toggleGroup(g)} className="flex w-full items-center gap-2 px-2 py-2 text-left text-sm font-semibold">{isOpen ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}<span className="flex-1">{g}</span><span className="text-xs font-normal text-stone-500">{os.length}</span></button>
+                : <div className="px-2 pb-0.5 pt-2 text-[11px] font-semibold uppercase tracking-wide text-stone-500">{g}</div>)}
+              {isOpen && os.map((o) => (
                 <button type="button" key={o.value} onClick={() => pick(o.value)} className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm ${o.value === value ? 'bg-brand-100 font-medium dark:bg-brand-900/40' : 'hover:bg-stone-100 dark:hover:bg-stone-800'}`}>
                   <span className="min-w-0 flex-1"><span className="block truncate">{o.label}</span>{o.hint && <span className="block truncate text-[11px] text-stone-500">{o.hint}</span>}</span>
                   {o.value === value && <Check className="size-4 text-brand-700" />}
                 </button>
               ))}
             </div>
-          ))}
+            )
+          })}
           {list.length === 0 && <p className="px-2 py-2 text-sm text-stone-500">Nada encontrado{q ? ` para "${q}"` : ''}.</p>}
           {onCreate && (
             <button type="button" onClick={() => void create()} disabled={!q.trim()} className="mt-1 flex w-full items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-brand-700 enabled:hover:bg-stone-100 disabled:opacity-50 dark:text-brand-300 dark:enabled:hover:bg-stone-800">
