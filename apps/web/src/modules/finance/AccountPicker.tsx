@@ -1,4 +1,5 @@
-import { ChevronDown, ChevronRight, Landmark, Search, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, Landmark, Plus, Search, X } from 'lucide-react'
+import { supabase } from '../../lib/supabase'
 import { useMemo, useState } from 'react'
 import { money } from '../config'
 import { finNorm, useFin } from './data'
@@ -11,12 +12,12 @@ import { ACCOUNT_KINDS, type Account } from './lib'
 export function AccountPicker({ value, onChange, exclude, placeholder = 'Escolher conta…', big = false, includeArchived = false }: {
   value: string; onChange: (id: string) => void; exclude?: string; placeholder?: string; big?: boolean; includeArchived?: boolean
 }) {
-  const { accounts, balances } = useFin()
+  const { accounts, balances, banks } = useFin()
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const list = accounts.filter((a) => a.id !== exclude && (includeArchived || !a.archived))
-  const bankOf = (a: Account) => (a.bank?.trim() || 'Sem banco informado')
+  const bankOf = (a: Account) => banks.find((b) => b.id === a.bank_id)?.name ?? (a.bank?.trim() || 'Sem banco informado')
   const groups = useMemo(() => {
     const t = finNorm(q)
     const m = new Map<string, Account[]>()
@@ -73,6 +74,52 @@ export function AccountPicker({ value, onChange, exclude, placeholder = 'Escolhe
               </div>
             )
           })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** Escolha do banco da conta: lista com busca e "+ Adicionar banco" se não encontrar. */
+export function BankSelect({ value, onChange }: { value: string | null | undefined; onChange: (id: string, name: string) => void }) {
+  const { banks, reload } = useFin()
+  const [open, setOpen] = useState(false)
+  const [q, setQ] = useState('')
+  const [adding, setAdding] = useState<{ name: string; code: string } | null>(null)
+  const [error, setError] = useState('')
+  const cur = banks.find((b) => b.id === value)
+  const t = finNorm(q)
+  const list = banks.filter((b) => !t || finNorm(`${b.name} ${b.code ?? ''}`).includes(t))
+  async function add() {
+    if (!adding?.name.trim()) return
+    const { data, error } = await supabase.from('fin_banks').insert({ name: adding.name.trim(), code: adding.code.trim() || null }).select('id, name').single()
+    if (error) return setError(error.message.includes('duplicate') ? 'Esse banco já está cadastrado.' : error.message)
+    await reload(); onChange(data.id, data.name); setAdding(null); setOpen(false); setQ('')
+  }
+  return (
+    <div className="relative">
+      <button type="button" onClick={() => setOpen(!open)} className="input flex w-full items-center gap-2 text-left">
+        <Landmark className="size-4 shrink-0 text-stone-500" />
+        <span className={`flex-1 truncate ${cur ? '' : 'text-stone-400'}`}>{cur ? `${cur.name}${cur.code ? ` (${cur.code})` : ''}` : 'Banco…'}</span>
+        <ChevronDown className="size-4 text-stone-400" />
+      </button>
+      {open && (
+        <div className="absolute inset-x-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-2xl border border-stone-200 bg-white p-2 shadow-xl dark:border-stone-700 dark:bg-stone-900">
+          {adding ? (
+            <div className="space-y-2 p-1">
+              <input autoFocus className="input !py-1.5" placeholder="Nome do banco" value={adding.name} onChange={(e) => setAdding({ ...adding, name: e.target.value })} />
+              <input className="input !py-1.5" placeholder="Código (opcional, ex.: 001)" value={adding.code} onChange={(e) => setAdding({ ...adding, code: e.target.value })} maxLength={5} />
+              {error && <p className="text-xs text-red-600">{error}</p>}
+              <div className="flex gap-2"><button type="button" className="btn-ghost !py-1.5" onClick={() => setAdding(null)}>Voltar</button><button type="button" className="btn-primary ml-auto !py-1.5" onClick={() => void add()}>Adicionar</button></div>
+            </div>
+          ) : (
+            <>
+              <div className="relative mb-1"><Search className="absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-stone-400" /><input autoFocus className="input !py-1.5 pl-8" placeholder="Buscar banco…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+              {list.map((b) => <button type="button" key={b.id} onClick={() => { onChange(b.id, b.name); setOpen(false); setQ('') }} className={`flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-sm ${b.id === value ? 'bg-brand-100 font-medium dark:bg-brand-900/40' : 'hover:bg-stone-100 dark:hover:bg-stone-800'}`}><span>{b.name}</span><span className="text-xs text-stone-500">{b.code}</span></button>)}
+              {list.length === 0 && <p className="px-2 py-2 text-sm text-stone-500">Não encontrei "{q}".</p>}
+              <button type="button" className="mt-1 flex w-full items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-medium text-brand-700 hover:bg-stone-100 dark:text-brand-300 dark:hover:bg-stone-800" onClick={() => { setAdding({ name: q, code: '' }); setError('') }}><Plus className="size-4" /> Adicionar banco{q ? ` "${q}"` : ''}</button>
+            </>
+          )}
         </div>
       )}
     </div>

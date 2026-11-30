@@ -4,8 +4,9 @@ import { Alert, EmptyState, Spinner } from '../../components/ui'
 import { errorMessage, supabase } from '../../lib/supabase'
 import { money } from '../config'
 import { AccountPicker } from './AccountPicker'
+import { OpenItemsBox } from './Receivables'
 import { finNorm, Modal, useFin } from './data'
-import { br, centsToInput, decodeFile, ENTRY_KINDS, parseMoney, parseCSV, parseOFX, withFitids, type Parsed, type Rule, type StatementLine } from './lib'
+import { br, centsToInput, decodeFile, ENTRY_KINDS, parseMoney, type Tx, parseCSV, parseOFX, withFitids, type Parsed, type Rule, type StatementLine } from './lib'
 
 /** Consulta ou pacote ainda não pago (profissional). */
 export interface Receivable { kind: 'consulta' | 'pacote'; id: string; label: string; date: string; amount_cents: number }
@@ -242,7 +243,7 @@ function SplitEditor({ l, start, onCancel, onDone }: { l: StatementLine; start: 
   )
 }
 
-function LineRow({ l, rule, receivables, onDone, onDraft }: { l: StatementLine; rule: Rule | undefined; receivables: Receivable[]; onDone: () => void; onDraft: (id: string, c: Choice) => void }) {
+function LineRow({ l, rule, receivables, open, onDone, onDraft }: { l: StatementLine; rule: Rule | undefined; receivables: Receivable[]; open: Tx[]; onDone: () => void; onDraft: (id: string, c: Choice) => void }) {
   const { categories, assets, projects, debts, payers, reload } = useFin()
   const kind = l.amount_cents < 0 ? 'despesa' : 'receita'
   const d = l.draft ?? {}
@@ -307,6 +308,7 @@ function LineRow({ l, rule, receivables, onDone, onDraft }: { l: StatementLine; 
       </div>
       {rule && <div className="mt-1 flex items-center gap-1 text-xs text-violet-700 dark:text-violet-300"><Sparkles className="size-3.5" /> Sugestão aprendida de um lançamento parecido</div>}
       {kind === 'receita' && <ReceivableBox l={l} receivables={receivables} onDone={onDone} />}
+      <OpenItemsBox l={l} open={open} onDone={onDone} />
       <div className="mt-2 grid gap-2 sm:grid-cols-2">
         {newCat === null ? (
           <select className="input !py-1.5" value={c.category_id} onChange={(e) => e.target.value === '__new' ? setNewCat('') : setC({ ...c, category_id: e.target.value })}>
@@ -433,6 +435,7 @@ export function ReconcileTab() {
   const [msg, setMsg] = useState('')
   const [bulk, setBulk] = useState(false)
   const [receivables, setReceivables] = useState<Receivable[]>([])
+  const [openItems, setOpenItems] = useState<Tx[]>([])
   const [drafts, setDrafts] = useState<Map<string, Choice>>(new Map())
   const [filling, setFilling] = useState(false)
   useEffect(() => { if (!account && active[0]) setAccount(active[0].id) }, [active, account])
@@ -446,6 +449,8 @@ export function ReconcileTab() {
     ])
     setLines((l.data ?? []) as StatementLine[]); setRules((r.data ?? []) as Rule[]); setDrafts(new Map())
     if (!readOnly && view === 'pendente') {
+      const { data: op } = await supabase.from('finance_transactions').select('*').eq('owner_id', owner).eq('status', 'previsto').order('due_on', { ascending: true, nullsFirst: false }).limit(500)
+      setOpenItems((op ?? []) as Tx[])
       // Consultas e pacotes a receber (só existem para quem é profissional).
       const [a, c] = await Promise.all([
         supabase.from('pro_appointments').select('id, client_name, starts_at, price_cents').eq('owner_id', owner).eq('payment_status', 'pendente').neq('status', 'cancelada').neq('billing_mode', 'credito').not('price_cents', 'is', null).order('starts_at', { ascending: false }).limit(200),
@@ -530,7 +535,7 @@ export function ReconcileTab() {
       {view === 'arquivos' ? <ImportsList account={account} onMoved={(m, to) => { setMsg(m); void reload(); setAccount(to); setView('conciliado') }} /> : lines === null ? <Spinner className="size-6" /> : lines.length === 0 ? (
         <p className="text-sm text-stone-500">{view === 'pendente' ? 'Nada a conciliar nesta conta. Importe um extrato para começar.' : 'Nada aqui.'}</p>
       ) : view === 'pendente' && !readOnly ? (
-        <ul className="space-y-2">{lines.map((l) => <LineRow key={l.id + (ruleFor(l)?.id ?? '')} l={l} rule={ruleFor(l)} receivables={receivables} onDone={() => void load()} onDraft={(id, c) => setDrafts((m) => new Map(m).set(id, c))} />)}</ul>
+        <ul className="space-y-2">{lines.map((l) => <LineRow key={l.id + (ruleFor(l)?.id ?? '')} l={l} rule={ruleFor(l)} receivables={receivables} open={openItems} onDone={() => void load()} onDraft={(id, c) => setDrafts((m) => new Map(m).set(id, c))} />)}</ul>
       ) : (
         <ul className="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white text-sm dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900">
           {lines.map((l) => (

@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Building2, FolderKanban, Landmark, LayoutDashboard, List, Pencil, Plus, Settings2, Sparkles, Trash2, WalletCards } from 'lucide-react'
+import { ArrowLeftRight, Building2, CalendarClock, FolderKanban, Landmark, LayoutDashboard, List, Pencil, Plus, Settings2, Sparkles, Trash2, WalletCards } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
@@ -10,12 +10,15 @@ import { BarChart, useCountUp, useShown } from '../wellness/charts'
 import { FinProvider, Modal, useFin } from './data'
 import { AssetsTab, DebtsTab, debtBalance, ProjectsTab } from './Patrimony'
 import { ReconcileTab } from './Reconcile'
+import { BankSelect } from './AccountPicker'
+import { OpenItemsTab } from './Receivables'
 import { ACCOUNT_KINDS, br, centsToInput, groupOf, parseMoney, PAYER_KINDS, position, type Account, type Category, type Payer, type PayerKind, type Rule, type Tx } from './lib'
 
 const TABS = [
   { key: 'resumo', label: 'Resumo', icon: LayoutDashboard },
   { key: 'extrato', label: 'Extrato', icon: List },
   { key: 'conciliacao', label: 'Conciliação', icon: ArrowLeftRight },
+  { key: 'receber', label: 'A receber / pagar', icon: CalendarClock },
   { key: 'patrimonio', label: 'Patrimônio', icon: Building2 },
   { key: 'projetos', label: 'Projetos', icon: FolderKanban },
   { key: 'dividas', label: 'Dívidas', icon: Landmark },
@@ -212,7 +215,7 @@ function SummaryTab({ go }: { go: (t: TabKey) => void }) {
 
 // ------------------------------------------------------------------ contas, categorias e regras
 function SetupTab() {
-  const { accounts, categories, assets, projects, debts, payers, readOnly, reload, owner } = useFin()
+  const { accounts, categories, assets, projects, debts, payers, banks, readOnly, reload, owner } = useFin()
   const [acc, setAcc] = useState<Partial<Account> | null>(null)
   const [payer, setPayer] = useState<Partial<Payer> | null>(null)
   const [newCat, setNewCat] = useState({ name: '', kind: 'despesa' as Category['kind'] })
@@ -223,7 +226,7 @@ function SetupTab() {
   async function saveAcc(e: FormEvent) {
     e.preventDefault(); setError('')
     if (!acc?.name?.trim()) return
-    const row = { name: acc.name.trim(), kind: acc.kind ?? 'corrente', bank: acc.bank?.trim() || null, account_ref: acc.account_ref?.trim() || null, opening_balance_cents: acc.opening_balance_cents ?? 0, opening_on: acc.opening_on || null, archived: acc.archived ?? false }
+    const row = { name: acc.name.trim(), kind: acc.kind ?? 'corrente', bank: acc.bank?.trim() || null, bank_id: acc.bank_id || null, account_ref: acc.account_ref?.trim() || null, opening_balance_cents: acc.opening_balance_cents ?? 0, opening_on: acc.opening_on || null, archived: acc.archived ?? false }
     const { error } = acc.id ? await supabase.from('fin_accounts').update(row).eq('id', acc.id) : await supabase.from('fin_accounts').insert(row)
     if (error) return setError(errorMessage(error))
     setAcc(null); await reload()
@@ -247,7 +250,7 @@ function SetupTab() {
         <div className="mb-2 flex items-center justify-between"><h3 className="font-medium">Contas e cartões</h3>{!readOnly && <button className="btn-primary !py-1.5" onClick={() => setAcc({ kind: 'corrente' })}><Plus className="size-4" /> Conta</button>}</div>
         {accounts.length === 0 ? <EmptyState icon={WalletCards} title="Nenhuma conta">Cadastre cada conta bancária ou cartão que você vai conciliar.</EmptyState> : (
           <ul className="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white text-sm dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900">
-            {accounts.map((a) => <li key={a.id} className="flex items-center gap-2 px-3 py-2"><span className="flex-1">{a.name} <span className="text-xs text-stone-500">· {ACCOUNT_KINDS[a.kind]}{a.bank ? ` · ${a.bank}` : ''}{a.account_ref ? ` · ${a.account_ref}` : ''}{a.archived ? ' · arquivada' : ''}</span></span>{!readOnly && <button className="btn-ghost !p-1" onClick={() => setAcc(a)} aria-label="Editar"><Pencil className="size-4" /></button>}</li>)}
+            {[...accounts].sort((x, y) => (banks.find((b) => b.id === x.bank_id)?.name ?? x.bank ?? '~').localeCompare(banks.find((b) => b.id === y.bank_id)?.name ?? y.bank ?? '~') || x.name.localeCompare(y.name)).map((a) => <li key={a.id} className="flex items-center gap-2 px-3 py-2"><span className="flex-1">{a.name} <span className="text-xs text-stone-500">· {ACCOUNT_KINDS[a.kind]}{a.bank_id || a.bank ? ` · ${banks.find((b) => b.id === a.bank_id)?.name ?? a.bank}` : ''}{a.account_ref ? ` · ${a.account_ref}` : ''}{a.archived ? ' · arquivada' : ''}</span></span>{!readOnly && <button className="btn-ghost !p-1" onClick={() => setAcc(a)} aria-label="Editar"><Pencil className="size-4" /></button>}</li>)}
           </ul>
         )}
       </section>
@@ -308,7 +311,7 @@ function SetupTab() {
             <input className="input" required placeholder="Nome (ex.: Itaú corrente, Nubank cartão)" value={acc.name ?? ''} onChange={(e) => setAcc({ ...acc, name: e.target.value })} />
             <div className="grid grid-cols-2 gap-2">
               <select className="input" value={acc.kind ?? 'corrente'} onChange={(e) => setAcc({ ...acc, kind: e.target.value })}>{Object.entries(ACCOUNT_KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-              <input className="input" placeholder="Banco" value={acc.bank ?? ''} onChange={(e) => setAcc({ ...acc, bank: e.target.value })} />
+              <BankSelect value={acc.bank_id} onChange={(id, name) => setAcc({ ...acc, bank_id: id, bank: name })} />
             </div>
             <input className="input" placeholder="Agência/conta ou final do cartão (opcional)" value={acc.account_ref ?? ''} onChange={(e) => setAcc({ ...acc, account_ref: e.target.value })} />
             <div className="grid grid-cols-2 gap-2">
@@ -345,6 +348,7 @@ function Inner({ embedded }: { embedded: boolean }) {
           {tab === 'resumo' && <SummaryTab go={go} />}
           {tab === 'extrato' && <StatementTab />}
           {tab === 'conciliacao' && <ReconcileTab />}
+          {tab === 'receber' && <OpenItemsTab />}
           {tab === 'patrimonio' && <AssetsTab />}
           {tab === 'projetos' && <ProjectsTab />}
           {tab === 'dividas' && <DebtsTab />}

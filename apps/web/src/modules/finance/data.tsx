@@ -1,12 +1,12 @@
 import { X } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { supabase } from '../../lib/supabase'
-import type { Account, Asset, AssetEntry, Category, Debt, DebtPayment, Payer, Project } from './lib'
+import type { Account, Asset, AssetEntry, Bank, Category, Debt, DebtPayment, Payer, Project } from './lib'
 
 /** Cadastros de Finanças carregados uma vez e compartilhados pelas abas. */
 export interface FinData {
   owner: string; readOnly: boolean
-  accounts: Account[]; categories: Category[]; projects: Project[]; assets: Asset[]; entries: AssetEntry[]; debts: Debt[]; payments: DebtPayment[]; payers: Payer[]
+  accounts: Account[]; categories: Category[]; projects: Project[]; assets: Asset[]; entries: AssetEntry[]; debts: Debt[]; payments: DebtPayment[]; payers: Payer[]; banks: Bank[]
   /** Saldo atual de cada conta: saldo inicial + lançamentos realizados depois da data do saldo inicial. */
   balances: Map<string, number>
   loaded: boolean; reload: () => Promise<void>
@@ -15,13 +15,19 @@ const Ctx = createContext<FinData | null>(null)
 export const useFin = () => useContext(Ctx)!
 
 export function FinProvider({ owner, readOnly, children }: { owner: string; readOnly: boolean; children: ReactNode }) {
-  const [s, setS] = useState<Omit<FinData, 'owner' | 'readOnly' | 'reload'>>({ accounts: [], categories: [], projects: [], assets: [], entries: [], debts: [], payments: [], payers: [], balances: new Map(), loaded: false })
+  const [s, setS] = useState<Omit<FinData, 'owner' | 'readOnly' | 'reload'>>({ accounts: [], categories: [], projects: [], assets: [], entries: [], debts: [], payments: [], payers: [], banks: [], balances: new Map(), loaded: false })
   const reload = useCallback(async () => {
-    if (!readOnly) await supabase.rpc('fin_seed_categories')
+    if (!readOnly) {
+      await supabase.rpc('fin_seed_categories')
+      // Liga contas novas (ex.: vindas do IR) ao cadastro de bancos.
+      const { count } = await supabase.from('fin_accounts').select('id', { count: 'exact', head: true }).eq('owner_id', owner).is('bank_id', null)
+      const { count: nb } = await supabase.from('fin_banks').select('id', { count: 'exact', head: true }).eq('owner_id', owner)
+      if ((count ?? 0) > 0 || !nb) await supabase.rpc('fin_match_banks')
+    }
     const q = <T,>(t: string, order = 'created_at') => supabase.from(t).select('*').eq('owner_id', owner).order(order).then(({ data }) => (data ?? []) as T[])
-    const [accounts, categories, projects, assets, entries, debts, payments, payers, txs] = await Promise.all([
+    const [accounts, categories, projects, assets, entries, debts, payments, payers, banks, txs] = await Promise.all([
       q<Account>('fin_accounts'), q<Category>('fin_categories', 'name'), q<Project>('fin_projects'), q<Asset>('fin_assets', 'name'),
-      q<AssetEntry>('fin_asset_entries', 'entry_on'), q<Debt>('fin_debts'), q<DebtPayment>('fin_debt_payments', 'paid_on'), q<Payer>('fin_payers', 'name'),
+      q<AssetEntry>('fin_asset_entries', 'entry_on'), q<Debt>('fin_debts'), q<DebtPayment>('fin_debt_payments', 'paid_on'), q<Payer>('fin_payers', 'name'), q<Bank>('fin_banks', 'name'),
       supabase.from('finance_transactions').select('account_id, kind, amount_cents, occurred_on, category_id').eq('owner_id', owner).eq('status', 'realizado').not('account_id', 'is', null).limit(50000)
         .then(({ data }) => (data ?? []) as { account_id: string; kind: string; amount_cents: number; occurred_on: string; category_id: string | null }[]),
     ])
@@ -35,7 +41,7 @@ export function FinProvider({ owner, readOnly, children }: { owner: string; read
       if (o && t.occurred_on <= o) continue
       balances.set(t.account_id, (balances.get(t.account_id) ?? 0) + (t.kind === 'receita' ? t.amount_cents : -t.amount_cents))
     }
-    setS({ accounts, categories, projects, assets, entries, debts, payments, payers, balances, loaded: true })
+    setS({ accounts, categories, projects, assets, entries, debts, payments, payers, banks, balances, loaded: true })
   }, [owner, readOnly])
   useEffect(() => { void reload() }, [reload])
   return <Ctx.Provider value={{ ...s, owner, readOnly, reload }}>{children}</Ctx.Provider>

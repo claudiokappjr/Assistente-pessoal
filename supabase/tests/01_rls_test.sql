@@ -998,4 +998,47 @@ insert into public.fin_accounts (id, name) values ('00000000-0000-0000-0000-0000
 select test.fails($$select public.fin_reconcile_transfer('00000000-0000-0000-0000-0000000000c3', (select id from public.fin_categories limit 1), '00000000-0000-0000-0000-0000000000c6')$$, 'Ninguém transfere com o extrato de outra pessoa');
 rollback;
 
+-- Contas a receber: baixa parcial e total pela conciliação; desfazer reabre.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.fin_accounts (id, name) values ('00000000-0000-0000-0000-0000000000b1', 'Conta');
+insert into public.finance_transactions (id, kind, status, amount_cents, occurred_on, due_on, description) values
+  ('00000000-0000-0000-0000-0000000000b2', 'receita', 'previsto', 100000, '2026-03-10', '2026-03-10', 'Venda do trator (1/2)');
+insert into public.fin_statement_lines (id, account_id, posted_on, amount_cents, description, fitid) values
+  ('00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000b1', '2026-03-11', 40000, 'PIX RECEBIDO JOAO', 'r1'),
+  ('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000b1', '2026-03-20', 60000, 'PIX RECEBIDO JOAO', 'r2'),
+  ('00000000-0000-0000-0000-0000000000b5', '00000000-0000-0000-0000-0000000000b1', '2026-03-21', 99999999, 'TED', 'r3');
+select public.fin_link_forecast('00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000b2');
+select test.ok((select amount_cents from public.finance_transactions where id = '00000000-0000-0000-0000-0000000000b2') = 60000, 'Recebimento parcial abate o saldo em aberto');
+select test.fails($$select public.fin_link_forecast('00000000-0000-0000-0000-0000000000b5', '00000000-0000-0000-0000-0000000000b2')$$, 'Não baixa valor maior que o saldo em aberto');
+select public.fin_link_forecast('00000000-0000-0000-0000-0000000000b4', '00000000-0000-0000-0000-0000000000b2');
+select test.ok((select status from public.finance_transactions where id = '00000000-0000-0000-0000-0000000000b2') = 'realizado', 'Recebimento do restante quita a conta');
+select public.fin_unreconcile('00000000-0000-0000-0000-0000000000b4');
+select test.ok((select status from public.finance_transactions where id = '00000000-0000-0000-0000-0000000000b2') = 'previsto', 'Desfazer reabre a conta a receber');
+select public.fin_unreconcile('00000000-0000-0000-0000-0000000000b3');
+select test.ok((select amount_cents from public.finance_transactions where id = '00000000-0000-0000-0000-0000000000b2') = 100000, 'Desfazer parcial devolve o valor ao saldo em aberto');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select test.fails($$select public.fin_link_forecast('00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000b2')$$, 'Ninguém baixa conta a receber de outra pessoa');
+rollback;
+
+-- Cadastro de bancos: contas com nomes diferentes do mesmo banco ficam juntas.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.fin_accounts (id, name, bank, account_ref) values
+  ('00000000-0000-0000-0000-0000000000a1', 'Cartão de crédito', 'Banco do brasil', null),
+  ('00000000-0000-0000-0000-0000000000a2', 'BB - Conta Corrente', 'Banco do Brasil', 'Banco 001 Ag 0957 Conta 1'),
+  ('00000000-0000-0000-0000-0000000000a3', 'CDB Rende Fácil Banco do Brasil', 'CDB Rende Fácil Banco do Brasil', '00.000.000/0001-91'),
+  ('00000000-0000-0000-0000-0000000000a4', 'Cooperativa X', 'Coop Xingu', null);
+insert into public.fin_banks (id, name) values ('00000000-0000-0000-0000-0000000000a6', 'Banco Secreto');
+select public.fin_match_banks();
+select test.ok((select count(distinct bank_id) from public.fin_accounts where id in ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-0000000000a3')) = 1, 'Contas do Banco do Brasil ficam no mesmo banco');
+select test.ok((select b.name from public.fin_accounts a join public.fin_banks b on b.id = a.bank_id where a.id = '00000000-0000-0000-0000-0000000000a4') = 'Coop Xingu', 'Banco que não está na lista é cadastrado');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select test.ok((select count(*) from public.fin_banks where name = 'Coop Xingu') = 0, 'Ninguém vê os bancos de outra pessoa');
+insert into public.fin_accounts (id, name) values ('00000000-0000-0000-0000-0000000000a5', 'Minha');
+select test.fails($$update public.fin_accounts set bank_id = '00000000-0000-0000-0000-0000000000a6' where id = '00000000-0000-0000-0000-0000000000a5'$$, 'Não liga conta a banco de outra pessoa');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'
