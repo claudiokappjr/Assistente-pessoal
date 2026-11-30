@@ -970,4 +970,32 @@ select test.ok((select count(*) from public.finance_transactions where statement
 select test.ok((select status from public.fin_statement_lines where id = '00000000-0000-0000-0000-0000000000d3') = 'pendente', 'Linha volta para a conciliar');
 rollback;
 
+-- Transferência entre contas: cria a contrapartida, concilia a outra ponta e desfaz as duas.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select public.fin_seed_categories();
+insert into public.fin_accounts (id, name) values ('00000000-0000-0000-0000-0000000000c1', 'Corrente'), ('00000000-0000-0000-0000-0000000000c2', 'Cartão');
+insert into public.fin_statement_lines (id, account_id, posted_on, amount_cents, description, fitid) values
+  ('00000000-0000-0000-0000-0000000000c3', '00000000-0000-0000-0000-0000000000c1', '2026-01-07', -81402, 'PAGTO CARTAO CREDITO', 't1'),
+  ('00000000-0000-0000-0000-0000000000c4', '00000000-0000-0000-0000-0000000000c2', '2026-01-08', 81402, 'PAGAMENTO RECEBIDO', 't2');
+select public.fin_reconcile_transfer('00000000-0000-0000-0000-0000000000c3', (select id from public.fin_categories where kind = 'transferencia' and affects_balance limit 1), '00000000-0000-0000-0000-0000000000c2');
+select test.ok((select count(*) from public.finance_transactions where account_id = '00000000-0000-0000-0000-0000000000c2' and kind = 'receita' and amount_cents = 81402) = 1, 'Transferência cria a entrada na outra conta');
+select test.ok((select status from public.fin_statement_lines where id = '00000000-0000-0000-0000-0000000000c4') = 'conciliado', 'A outra ponta já importada é conciliada junto');
+select test.ok((select transfer_account_id from public.fin_rules where pattern = public.fin_norm('PAGTO CARTAO CREDITO')) = '00000000-0000-0000-0000-0000000000c2', 'Regra aprende a conta de destino');
+select public.fin_unreconcile('00000000-0000-0000-0000-0000000000c3');
+select test.ok((select count(*) from public.finance_transactions where account_id in ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-0000000000c2')) = 0, 'Desfazer remove as duas pontas');
+select test.ok((select status from public.fin_statement_lines where id = '00000000-0000-0000-0000-0000000000c4') = 'pendente', 'Desfazer devolve a outra ponta para a conciliar');
+-- Outra ponta importada depois: concilia sozinha.
+delete from public.fin_statement_lines where id = '00000000-0000-0000-0000-0000000000c4';
+select public.fin_reconcile_transfer('00000000-0000-0000-0000-0000000000c3', (select id from public.fin_categories where kind = 'transferencia' and affects_balance limit 1), '00000000-0000-0000-0000-0000000000c2');
+insert into public.fin_statement_lines (id, account_id, posted_on, amount_cents, description, fitid) values
+  ('00000000-0000-0000-0000-0000000000c5', '00000000-0000-0000-0000-0000000000c2', '2026-01-09', 81402, 'PAGAMENTO RECEBIDO', 't3');
+select public.fin_auto_reconcile('00000000-0000-0000-0000-0000000000c2');
+select test.ok((select status from public.fin_statement_lines where id = '00000000-0000-0000-0000-0000000000c5') = 'conciliado', 'Extrato da outra conta importado depois concilia sozinho');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+insert into public.fin_accounts (id, name) values ('00000000-0000-0000-0000-0000000000c6', 'Minha');
+select test.fails($$select public.fin_reconcile_transfer('00000000-0000-0000-0000-0000000000c3', (select id from public.fin_categories limit 1), '00000000-0000-0000-0000-0000000000c6')$$, 'Ninguém transfere com o extrato de outra pessoa');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

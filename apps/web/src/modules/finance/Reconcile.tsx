@@ -3,16 +3,21 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, EmptyState, Spinner } from '../../components/ui'
 import { errorMessage, supabase } from '../../lib/supabase'
 import { money } from '../config'
+import { AccountPicker } from './AccountPicker'
 import { finNorm, Modal, useFin } from './data'
 import { br, centsToInput, decodeFile, ENTRY_KINDS, parseMoney, parseCSV, parseOFX, withFitids, type Parsed, type Rule, type StatementLine } from './lib'
 
 /** Consulta ou pacote ainda não pago (profissional). */
 export interface Receivable { kind: 'consulta' | 'pacote'; id: string; label: string; date: string; amount_cents: number }
 
-interface Choice { category_id: string; description: string; asset_id: string; asset_entry_kind: string; project_id: string; debt_id: string; payer_id: string; learn: boolean }
+interface Choice { category_id: string; description: string; asset_id: string; asset_entry_kind: string; project_id: string; debt_id: string; payer_id: string; transfer_account_id: string; learn: boolean }
 
 /** Concilia a linha e, se houver, liga o recebimento ao pagador (e ensina a regra a repetir o pagador). */
-async function reconcileLine(l: StatementLine, c: Partial<Choice>) {
+async function reconcileLine(l: StatementLine, c: Partial<Choice>, isTransfer = false) {
+  if (isTransfer && c.transfer_account_id) {
+    const { error } = await supabase.rpc('fin_reconcile_transfer', { _line: l.id, _category: c.category_id, _to_account: c.transfer_account_id, _description: c.description || null, _learn: c.learn ?? true })
+    return error
+  }
   const { data, error } = await supabase.rpc('fin_reconcile', {
     _line: l.id, _category: c.category_id, _description: c.description || null, _asset: c.asset_id || null,
     _asset_entry_kind: c.asset_id ? (c.asset_entry_kind || null) : null, _project: c.project_id || null, _debt: c.debt_id || null, _learn: c.learn ?? true,
@@ -243,7 +248,7 @@ function LineRow({ l, rule, receivables, onDone, onDraft }: { l: StatementLine; 
   const d = l.draft ?? {}
   const [c, setCRaw] = useState<Choice>({
     category_id: d.category_id ?? rule?.category_id ?? '', description: d.description ?? rule?.description ?? '', asset_id: d.asset_id ?? rule?.asset_id ?? '',
-    asset_entry_kind: d.asset_entry_kind ?? rule?.asset_entry_kind ?? '', project_id: d.project_id ?? rule?.project_id ?? '', debt_id: d.debt_id ?? rule?.debt_id ?? '', payer_id: d.payer_id ?? rule?.payer_id ?? '', learn: d.learn ?? true,
+    asset_entry_kind: d.asset_entry_kind ?? rule?.asset_entry_kind ?? '', project_id: d.project_id ?? rule?.project_id ?? '', debt_id: d.debt_id ?? rule?.debt_id ?? '', payer_id: d.payer_id ?? rule?.payer_id ?? '', transfer_account_id: d.transfer_account_id ?? rule?.transfer_account_id ?? '', learn: d.learn ?? true,
   })
   // Cada escolha é salva sozinha (rascunho), para não perder ao sair da tela.
   const [saved, setSaved] = useState<'' | 'salvando' | 'salvo'>('')
@@ -274,6 +279,9 @@ function LineRow({ l, rule, receivables, onDone, onDraft }: { l: StatementLine; 
     if (error) return setError(errorMessage(error))
     await reload(); setC({ ...c, category_id: data.id }); setNewCat(null)
   }
+  const selCat = categories.find((x) => x.id === c.category_id)
+  // Transferência que mexe no saldo (não é aplicação automática): escolher a outra conta.
+  const isTransfer = selCat?.kind === 'transferencia' && selCat.affects_balance !== false
   async function addPayer() {
     if (!newPayer?.trim()) return
     const { data, error } = await supabase.from('fin_payers').insert({ name: newPayer.trim(), kind: 'empregador' }).select('id').single()
@@ -283,7 +291,7 @@ function LineRow({ l, rule, receivables, onDone, onDraft }: { l: StatementLine; 
   async function reconcile() {
     if (!c.category_id) return setError('Escolha a categoria.')
     setBusy(true); setError('')
-    const error = await reconcileLine(l, c)
+    const error = await reconcileLine(l, c, isTransfer)
     setBusy(false)
     if (error) return setError(errorMessage(error))
     onDone()
@@ -311,6 +319,12 @@ function LineRow({ l, rule, receivables, onDone, onDraft }: { l: StatementLine; 
           <div className="flex gap-1"><input autoFocus className="input !py-1.5" placeholder={`Nova categoria de ${kind}`} value={newCat} onChange={(e) => setNewCat(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && void addCategory()} /><button className="btn-primary !px-2.5" onClick={() => void addCategory()}><Check className="size-4" /></button><button className="btn-ghost !px-2" onClick={() => setNewCat(null)}>✕</button></div>
         )}
         <input className="input !py-1.5" placeholder="Descrição (opcional, ex.: Mercado)" value={c.description} onChange={(e) => setC({ ...c, description: e.target.value })} />
+        {isTransfer && (
+          <div className="sm:col-span-2">
+            <span className="mb-1 block text-xs font-medium text-sky-800 dark:text-sky-300">{kind === 'despesa' ? 'Para qual conta foi o dinheiro? (ex.: o cartão que foi pago)' : 'De qual conta veio o dinheiro?'}</span>
+            <AccountPicker value={c.transfer_account_id} onChange={(id) => setC({ ...c, transfer_account_id: id })} exclude={l.account_id} placeholder="Escolher a outra conta…" />
+          </div>
+        )}
         {kind === 'receita' && (newPayer === null ? (
           <select className="input !py-1.5 sm:col-span-2" value={c.payer_id} onChange={(e) => e.target.value === '__new' ? setNewPayer('') : setC({ ...c, payer_id: e.target.value })}>
             <option value="">Recebido de… (empregador, cliente — opcional)</option>
@@ -409,7 +423,7 @@ function ImportsList({ account, onMoved }: { account: string; onMoved: (msg: str
 
 // ------------------------------------------------------------------ tela
 export function ReconcileTab() {
-  const { accounts, readOnly, owner, balances, reload } = useFin()
+  const { accounts, categories, readOnly, owner, balances, reload } = useFin()
   const active = accounts.filter((a) => !a.archived)
   const [account, setAccount] = useState<string>('')
   const [view, setView] = useState<'pendente' | 'conciliado' | 'ignorado' | 'arquivos'>('pendente')
@@ -456,7 +470,7 @@ export function ReconcileTab() {
     setBulk(true)
     for (const l of suggested) {
       const r = ruleFor(l)!
-      await reconcileLine(l, { category_id: r.category_id ?? '', description: r.description ?? '', asset_id: r.asset_id ?? '', asset_entry_kind: r.asset_entry_kind ?? '', project_id: r.project_id ?? '', debt_id: r.debt_id ?? '', payer_id: r.payer_id ?? '', learn: true })
+      await reconcileLine(l, { category_id: r.category_id ?? '', description: r.description ?? '', asset_id: r.asset_id ?? '', asset_entry_kind: r.asset_entry_kind ?? '', project_id: r.project_id ?? '', debt_id: r.debt_id ?? '', payer_id: r.payer_id ?? '', transfer_account_id: r.transfer_account_id ?? '', learn: true }, !!r.transfer_account_id && r.transfer_account_id !== l.account_id)
     }
     setBulk(false); void load()
   }
@@ -467,7 +481,8 @@ export function ReconcileTab() {
     let ok = 0
     for (const l of ready) {
       const c = drafts.get(l.id) ?? (l.draft as Choice)
-      const error = await reconcileLine(l, c)
+      const cat = categories.find((x) => x.id === c.category_id)
+      const error = await reconcileLine(l, c, cat?.kind === 'transferencia' && cat.affects_balance !== false)
       if (!error) ok++
     }
     setFilling(false); setMsg(`${ok} lançamento(s) conciliado(s).`); void load()
@@ -479,11 +494,7 @@ export function ReconcileTab() {
   if (!active.length) return <EmptyState icon={FileUp} title="Cadastre uma conta primeiro">Em <b>Contas e categorias</b>, cadastre a conta do banco ou o cartão que você vai conciliar.</EmptyState>
   return (
     <div className="space-y-4">
-      {active.length > 1 && (
-        <div className="flex flex-wrap gap-1.5">
-          {active.map((a) => <button key={a.id} onClick={() => setAccount(a.id)} className={`rounded-full border px-3 py-1 text-sm ${a.id === account ? 'border-brand-600 bg-brand-600 font-semibold text-white' : 'border-stone-300 bg-white text-stone-700 hover:border-brand-400 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-300'}`}>{a.name}</button>)}
-        </div>
-      )}
+      {active.length > 1 && <AccountPicker value={account} onChange={setAccount} big placeholder="Escolher a conta para conciliar…" />}
       {cur && (
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border-2 border-brand-500 bg-brand-50 p-3 dark:border-brand-700 dark:bg-brand-900/30">
           <Landmark className="size-7 shrink-0 text-brand-700 dark:text-brand-300" />
