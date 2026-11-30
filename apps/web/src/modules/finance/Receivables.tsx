@@ -22,6 +22,9 @@ export function OpenItemForm({ kind, initial, line, onClose, onSaved }: { kind: 
   })
   const lineMatches = !!line && (line.amount_cents > 0 ? 'receita' : 'despesa') === kind
   const [settleNow, setSettleNow] = useState(lineMatches)
+  // Saída que vira valor a receber (empréstimo, adiantamento): concilia a saída como transferência, não como despesa.
+  const lentOut = !!line && line.amount_cents < 0 && kind === 'receita'
+  const [lendNow, setLendNow] = useState(lentOut)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const cats = categories.filter((c) => !c.archived && c.kind === kind)
@@ -35,8 +38,20 @@ export function OpenItemForm({ kind, initial, line, onClose, onSaved }: { kind: 
     if (!f.description.trim()) return setError('Informe a descrição.')
     if (!total) return setError('Informe o valor.')
     setBusy(true)
+    let lendCat = ''
+    if (lentOut && lendNow) {
+      const name = 'Empréstimos e adiantamentos a receber'
+      const { data: ex } = await supabase.from('fin_categories').select('id').eq('kind', 'transferencia').eq('name', name).maybeSingle()
+      lendCat = ex?.id ?? ''
+      if (!lendCat) {
+        const { data: nc, error: ce } = await supabase.from('fin_categories').insert({ name, kind: 'transferencia' }).select('id').single()
+        if (ce) { setBusy(false); return setError(errorMessage(ce)) }
+        lendCat = nc.id
+      }
+    }
+    const catId = f.category_id || lendCat
     const base = {
-      kind, status: 'previsto', category_id: f.category_id || null, category: categories.find((c) => c.id === f.category_id)?.name ?? null,
+      kind, status: 'previsto', category_id: catId || null, category: categories.find((c) => c.id === catId)?.name ?? (catId === lendCat && lendCat ? 'Empréstimos e adiantamentos a receber' : null),
       payer_id: kind === 'receita' ? (f.payer_id || null) : null, project_id: f.project_id || null, notes: f.notes.trim() || null,
     }
     if (initial) {
@@ -53,6 +68,10 @@ export function OpenItemForm({ kind, initial, line, onClose, onSaved }: { kind: 
     const { data, error } = await supabase.from('finance_transactions').insert(rows).select('id, due_on').order('due_on')
     if (error) { setBusy(false); return setError(errorMessage(error)) }
     let msg = `${n > 1 ? `${n} parcelas criadas` : 'Conta criada'} em Contas ${word(kind)}.`
+    if (lentOut && lendNow && line) {
+      const { error: e3 } = await supabase.rpc('fin_reconcile', { _line: line.id, _category: lendCat, _description: f.description.trim(), _learn: false })
+      msg += e3 ? ` Não consegui conciliar a saída: ${errorMessage(e3)}` : ' A saída do extrato já foi conciliada (não conta como despesa).'
+    }
     if (settleNow && line && data?.[0]) {
       const { error: e2 } = await supabase.rpc('fin_link_forecast', { _line: line.id, _forecast: data[0].id })
       msg += e2 ? ` Não consegui dar baixa com o extrato: ${errorMessage(e2)}` : ' A 1ª já foi baixada com este lançamento do extrato.'
@@ -82,6 +101,12 @@ export function OpenItemForm({ kind, initial, line, onClose, onSaved }: { kind: 
             : <SearchSelect value={f.project_id} onChange={(v) => setF((x) => ({ ...x, project_id: v }))} placeholder="Projeto…" options={projects.map((p) => ({ value: p.id, label: p.name }))} />}
         </div>
         <textarea className="input min-h-14" placeholder="Observações" value={f.notes} onChange={set('notes')} />
+        {lentOut && !initial && (
+          <label className="flex items-start gap-2 rounded-xl bg-sky-50 p-2.5 text-sm dark:bg-sky-950/30">
+            <input type="checkbox" className="mt-0.5" checked={lendNow} onChange={(e) => setLendNow(e.target.checked)} />
+            <span>Conciliar agora esta saída de {money(Math.abs(line!.amount_cents))} como <b>dinheiro a receber</b> (empréstimo/adiantamento). Ela não conta como despesa, e quando o dinheiro voltar não conta como receita.</span>
+          </label>
+        )}
         {lineMatches && !initial && (
           <label className="flex items-start gap-2 rounded-xl bg-emerald-50 p-2.5 text-sm dark:bg-emerald-950/30">
             <input type="checkbox" className="mt-0.5" checked={settleNow} onChange={(e) => setSettleNow(e.target.checked)} />

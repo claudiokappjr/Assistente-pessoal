@@ -279,7 +279,7 @@ function LineRow({ l, rule, receivables, open, onDone, onDraft }: { l: Statement
   }
   const selCat = categories.find((x) => x.id === c.category_id)
   // Transferência que mexe no saldo (não é aplicação automática): escolher a outra conta.
-  const isTransfer = selCat?.kind === 'transferencia' && selCat.affects_balance !== false
+  const isTransfer = selCat?.kind === 'transferencia' && selCat.affects_balance !== false && !selCat.name.startsWith('Empréstimos e adiantamentos')
   async function addPayer(name: string) {
     const { data, error } = await supabase.from('fin_payers').insert({ name, kind: 'empregador' }).select('id').single()
     if (error) { setError(errorMessage(error)); return }

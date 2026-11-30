@@ -70,3 +70,8 @@ begin
     delete from public.finance_transactions where id = any(txs) and owner_id = me and status = 'realizado';
   end if;
 end $$;
+
+-- Categoria para dinheiro emprestado/adiantado que vai voltar (não é despesa nem receita).
+insert into public.fin_categories (owner_id, name, kind)
+select distinct owner_id, 'Empréstimos e adiantamentos a receber', 'transferencia' from public.fin_categories
+on conflict (owner_id, kind, name) do nothing;
