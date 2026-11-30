@@ -313,11 +313,33 @@ export function AdminCatalogPage() {
   )
 }
 
+/** Mensagens enviadas pelo WhatsApp no mês: a Meta dá 1.000 de atendimento grátis por número. */
+function WhatsappUsage() {
+  const [u, setU] = useState<{ reaction: number; text: number; template: number; total: number } | null>(null)
+  useEffect(() => { void supabase.rpc('admin_whatsapp_usage').then(({ data }) => setU(data as typeof u)) }, [])
+  if (!u) return null
+  const FREE = 1000
+  const pct = Math.min(100, (u.total / FREE) * 100)
+  const warn = u.total >= 800 || u.reaction >= 800
+  return (
+    <div className={`card mb-4 ${warn ? 'border-amber-300 dark:border-amber-800' : ''}`}>
+      <div className="mb-1 flex items-baseline justify-between"><div className="font-medium">WhatsApp — mensagens enviadas neste mês</div><span className="text-xs text-stone-500">1.000 grátis por mês</span></div>
+      <div className="h-2.5 overflow-hidden rounded-full bg-stone-200 dark:bg-stone-800"><div className={`h-full ${warn ? 'bg-amber-500' : 'bg-brand-600'}`} style={{ width: `${pct}%` }} /></div>
+      <div className="mt-2 grid grid-cols-3 gap-2 text-sm">
+        <div><div className="text-xs text-stone-500">Reações ✅/📥</div><b className="tabular-nums">{u.reaction}</b></div>
+        <div><div className="text-xs text-stone-500">Textos e botões</div><b className="tabular-nums">{u.text}</b></div>
+        <div><div className="text-xs text-stone-500">Avisos (modelos)</div><b className="tabular-nums">{u.template}</b></div>
+      </div>
+      {warn && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">Perto do limite grátis. Confira no WhatsApp Manager (Faturamento) se as reações estão sendo cobradas.</p>}
+    </div>
+  )
+}
+
 export function AdminIntegrationsPage() {
   const items = [
     { name: 'Supabase (banco, login, arquivos)', status: 'Conectado', ok: true, note: 'Projeto em São Paulo (sa-east-1).' },
     { name: 'Login com Google', status: 'Não configurado', ok: false, note: 'Requer projeto no Google Cloud e ativação em Authentication › Providers.' },
-    { name: 'WhatsApp Cloud API (Meta)', status: 'Não configurado', ok: false, note: 'Fase 2. Requer Meta Business verificado e número dedicado.' },
+    { name: 'WhatsApp Cloud API (Meta)', status: 'Conectado', ok: true, note: 'Número oficial (42) 3011-0110. Respostas no modo econômico (reação ✅/📥).' },
     { name: 'IA — Claude (Anthropic)', status: 'Função publicada', ok: true, note: 'Edge Function assistant-process. A chave ANTHROPIC_API_KEY fica só nos Secrets do Supabase; falhas aparecem nos indicadores.' },
     { name: 'Gateway de pagamento', status: 'Não configurado', ok: false, note: 'Fase 3. Cartão recorrente e Pix.' },
     { name: 'Google Agenda', status: 'Não configurado', ok: false, note: 'Fase 3. OAuth por usuário.' },
@@ -326,6 +348,7 @@ export function AdminIntegrationsPage() {
   return (
     <div>
       <PageHeader title="Integrações" subtitle="Estado real de cada integração externa." />
+      <WhatsappUsage />
       <div className="space-y-2">
         {items.map((i) => (
           <div key={i.name} className="card flex flex-wrap items-center gap-3 !py-4">

@@ -45,7 +45,14 @@ async function send(to: string, payload: Record<string, unknown>) {
       body: JSON.stringify({ messaging_product: 'whatsapp', recipient_type: 'individual', to: dest, ...payload }),
     })
     const body = await res.text()
-    if (res.ok) { console.log('whatsapp send ok', dest.slice(0, 6) + '…'); return }
+    if (res.ok) {
+      console.log('whatsapp send ok', dest.slice(0, 6) + '…')
+      // Contador de custo: só o tipo da mensagem (sem conteúdo nem número da pessoa).
+      const t = String(payload.type ?? 'outro')
+      await db.from('whatsapp_outbound_log').insert({ kind: ['text', 'reaction', 'interactive', 'template'].includes(t) ? t : 'outro', phone_number_id: replyFrom.getStore() ?? null })
+        .then(({ error }) => { if (error) console.error('contador', error.message) })
+      return
+    }
     console.error('whatsapp send', res.status, body.slice(0, 300))
     if (!body.includes('131030')) return
   }

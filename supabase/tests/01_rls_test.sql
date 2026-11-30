@@ -1106,4 +1106,15 @@ select test.ok((select whatsapp_reply_mode from public.profiles where id = '0000
 select test.fails($$update public.profiles set whatsapp_reply_mode = 'gratis' where id = '00000000-0000-0000-0000-00000000000a'$$, 'Só aceita modos conhecidos');
 rollback;
 
+-- Contador do WhatsApp: ninguém lê o registro direto; só admin vê o resumo.
+begin;
+insert into public.whatsapp_outbound_log (kind) values ('reaction'), ('reaction'), ('text');
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select test.fails($$select * from public.whatsapp_outbound_log$$, 'Usuário não lê o registro de envios');
+select test.fails($$select public.admin_whatsapp_usage()$$, 'Só admin vê o uso do WhatsApp');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select test.ok((public.admin_whatsapp_usage() ->> 'reaction')::int >= 2, 'Admin vê quantas reações saíram no mês');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'
