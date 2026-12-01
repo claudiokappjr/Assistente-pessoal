@@ -133,6 +133,18 @@ const GUIDES: { prefix: string; end?: boolean; guide: Guide }[] = [
   ], steps: [
     { emoji: '📝', title: 'Guardar a primeira memória', to: '/app/memorias', check: own('memory_entries') },
   ] } },
+  { prefix: '/app/mistico', guide: { key: 'mistico', title: 'Místico', emoji: '🔮', lesson: [
+    { emoji: '🌅', title: 'Frase do dia', body: 'Na primeira vez que abre o app no dia aparece uma frase nova. Elas não se repetem.' },
+    { emoji: '♈', title: 'Seu signo', body: 'Vem da data de nascimento da anamnese (ou escolha aqui). Todo dia tem um horóscopo curto.' },
+    { emoji: '🃏', title: 'Carta do dia', body: 'Vire sua carta do tarô e faça a tiragem de 3 cartas. É para reflexão e diversão.' },
+  ], steps: [
+    { emoji: '📋', title: 'Informar a data de nascimento', to: '/app/saude?aba=resumo', label: 'Informar', check: own('health_profile') },
+  ] } },
+  { prefix: '/app/sugestoes', guide: { key: 'sugestoes', title: 'Sugestões', emoji: '💡', lesson: [
+    { emoji: '💡', title: 'Ajude a melhorar o app', body: 'Escreva o que falta ou o que pode ficar melhor e anexe prints, PDFs, áudios ou vídeos. A resposta aparece aqui mesmo.' },
+  ], steps: [
+    { emoji: '💡', title: 'Mandar a primeira sugestão', check: own('suggestions') },
+  ] } },
   { prefix: '/app/consultas', guide: { key: 'consultas', title: 'Minhas consultas', emoji: '🗓️', lesson: [
     { emoji: '🗓️', title: 'Consultas com profissionais', body: 'Aqui aparecem as consultas marcadas pelos seus profissionais, com data, local ou link da vídeo-chamada.' },
   ], steps: [] } },

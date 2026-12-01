@@ -38,7 +38,7 @@ select test.ok((select count(*) from public.user_modules where user_id = '000000
 insert into public.subscriptions (user_id, plan_id, status, source) select '00000000-0000-0000-0000-00000000000a', id, 'active', 'admin' from public.plans where key = 'individual';
 insert into public.subscriptions (user_id, plan_id, status, source, pro_modules) select '00000000-0000-0000-0000-00000000000b', id, 'active', 'admin', '{saude,agenda}' from public.plans where key = 'pro_10';
 insert into public.subscriptions (user_id, plan_id, status, source, pro_modules) select '00000000-0000-0000-0000-00000000000d', id, 'active', 'admin', '{exercicios}' from public.plans where key = 'pro_10';
-select test.ok((select count(*) from public.user_modules where user_id = '00000000-0000-0000-0000-00000000000a' and enabled) = 8, 'Assinatura ativa libera os 8 módulos');
+select test.ok((select count(*) from public.user_modules where user_id = '00000000-0000-0000-0000-00000000000a' and enabled) = 9, 'Assinatura ativa libera os 9 módulos (com o Místico)');
 
 -- ------------------------------------------------------------- Ana
 begin;
@@ -71,7 +71,7 @@ commit;
 begin;
 set local role anon;
 select test.ok((select count(*) from public.professional_profiles) = 0, 'Visitante não vê profissional pendente');
-select test.ok((select count(*) from public.modules) = 8, 'Visitante vê catálogo de módulos');
+select test.ok((select count(*) from public.modules) = 9, 'Visitante vê catálogo de módulos');
 select test.ok((select count(*) from public.profiles) = 0, 'Visitante não vê perfis');
 commit;
 
@@ -296,7 +296,7 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
 select public.admin_set_subscription('00000000-0000-0000-0000-0000000000e1', 'individual', 'active', '{}', null, 'Cortesia');
 select public.admin_set_subscription('00000000-0000-0000-0000-0000000000f1', 'pro_10', 'active', '{nutricao}', 1);
 commit;
-select test.ok((select count(*) from public.user_modules where user_id = '00000000-0000-0000-0000-0000000000e1' and enabled) = 8, 'Cortesia do admin libera os módulos');
+select test.ok((select count(*) from public.user_modules where user_id = '00000000-0000-0000-0000-0000000000e1' and enabled) = 9, 'Cortesia do admin libera os módulos');
 select test.ok((select count(*) from public.subscriptions where user_id = '00000000-0000-0000-0000-0000000000e1') = 1, 'Ativar não duplica assinatura');
 
 -- Vagas: Fábio tem 1 vaga.
@@ -338,7 +338,7 @@ set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
 update public.professional_client_links set status = 'active';
 commit;
-select test.ok((select count(*) from public.user_modules where user_id = '00000000-0000-0000-0000-0000000000a1' and enabled) = 8, 'Cliente do profissional ganha os 8 módulos');
+select test.ok((select count(*) from public.user_modules where user_id = '00000000-0000-0000-0000-0000000000a1' and enabled) = 9, 'Cliente do profissional ganha os 9 módulos');
 begin;
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
@@ -1232,7 +1232,7 @@ rollback;
 -- Assinante pagante: reajuste com 30 dias de aviso, redução imediata, desistência em 7 dias.
 insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000000a9', 'pag@teste.com', '{"full_name":"Paula Pagante","plan_key":"essencial"}');
 update public.subscriptions set status = 'active', started_at = now() - interval '2 days', price_cents = 1990 where user_id = '00000000-0000-0000-0000-0000000000a9';
-select test.ok((select count(*) from public.user_modules where user_id = '00000000-0000-0000-0000-0000000000a9' and enabled) = 3, 'Pacote libera só os módulos dele');
+select test.ok((select count(*) from public.user_modules where user_id = '00000000-0000-0000-0000-0000000000a9' and enabled) = 4, 'Pacote libera só os módulos dele');
 begin;
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
@@ -1264,5 +1264,27 @@ rollback;
 -- Cadastro anual guarda o preço anual.
 insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000000a8', 'anual@teste.com', '{"full_name":"Ana Anual","plan_key":"individual","billing_cycle":"anual"}');
 select test.ok((select billing_cycle = 'anual' and price_cents = 35880 from public.subscriptions where user_id = '00000000-0000-0000-0000-0000000000a8'), 'Cadastro anual guarda ciclo e preço anual');
+
+-- Místico (conteúdo do dia) e sugestões.
+insert into public.daily_content (day, kind, text) values (current_date, 'frase', 'Um passo de cada vez também chega lá.');
+select test.fails($$insert into public.daily_content (day, kind, text) values (current_date + 1, 'frase', 'um passo de cada vez   também chega lá.')$$, 'A mesma frase do dia nunca se repete');
+select test.ok((select count(*) from public.user_modules where user_id = '00000000-0000-0000-0000-00000000000a' and module_key = 'mistico' and enabled) = 1, 'Místico liberado para quem tem plano');
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select test.ok((select count(*) from public.daily_content where day = current_date) = 1, 'Usuário lê a frase do dia');
+select test.fails($$insert into public.daily_content (day, kind, text) values (current_date + 2, 'frase', 'Frase inventada pelo usuário')$$, 'Usuário não grava conteúdo do dia');
+select test.fails($$insert into public.suggestions (title) values ('Minha ideia')$$, 'Sem liberação não manda sugestão');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+insert into public.suggestion_access (user_id) values ('00000000-0000-0000-0000-00000000000a');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.suggestions (title, body) values ('Minha ideia', 'Detalhes');
+with u as (update public.suggestions set status = 'feita' returning 1) select test.ok((select count(*) from u) = 0, 'Autor não muda o status da sugestão');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select test.ok((select count(*) from public.suggestions) = 0, 'Outro usuário não vê sugestões alheias');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select test.ok((select count(*) from public.admin_suggestions()) = 1, 'Admin vê as sugestões');
+select test.ok(public.admin_cost_extras() ? 'conteudo', 'Admin vê os custos extras de IA');
+rollback;
 
 \echo 'TODOS OS TESTES PASSARAM'

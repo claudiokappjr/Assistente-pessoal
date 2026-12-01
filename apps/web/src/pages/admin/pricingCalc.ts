@@ -11,6 +11,14 @@ export interface PricingConfig {
   cartao_pct: number; cartao_fixo: number
   imposto_pct: number; fixo_mes: number; assinantes_previstos: number
   margem_minima_pct: number
+  outros_ia_usd_tipico?: number; outros_ia_usd_pior?: number; conteudo_mensal_usd?: number
+}
+
+/** Outras IA por pessoa (refeições, treinos, receitas, sonhos, categorias) e conteúdo mensal do Místico. */
+export interface Extras {
+  por_usuario: { h_in: number | null; h_out: number | null; s_in: number | null; s_out: number | null }[]
+  usuarios_ativos: number
+  conteudo: { h_in: number; h_out: number; s_in: number; s_out: number }
 }
 
 export interface Measurements {
@@ -60,8 +68,21 @@ export function measuredReaction(m: Measurements | null): 'sim' | 'nao' | 'desco
   return total > 1000 && r.gratis > 0 ? 'nao' : 'desconhecido'
 }
 
-export interface Effective { msgUsd: number; pdfUsd: number; pdfWorstUsd: number; reacao: 'sim' | 'nao' | 'desconhecido'; fx: number }
-export function effective(c: PricingConfig, m: Measurements | null, useMeasured: boolean): Effective {
+const tok = (c: PricingConfig, x: { h_in?: number | null; h_out?: number | null; s_in?: number | null; s_out?: number | null }) =>
+  ((x.h_in ?? 0) * c.haiku_in + (x.h_out ?? 0) * c.haiku_out + (x.s_in ?? 0) * c.sonnet_in + (x.s_out ?? 0) * c.sonnet_out) / 1e6
+
+/** Custo medido das "outras IA" por pessoa no mês (média e maior) e do conteúdo mensal compartilhado, em US$. */
+export function measuredExtras(c: PricingConfig, x: Extras | null) {
+  if (!x) return null
+  const per = x.por_usuario.map((u) => tok(c, u))
+  const users = Math.max(1, x.usuarios_ativos)
+  const content = tok(c, x.conteudo)
+  return { avg: per.reduce((a, b) => a + b, 0) / users, max: per.length ? Math.max(...per) : 0, content, users: x.usuarios_ativos, hasData: per.length > 0 }
+}
+
+export interface Effective { msgUsd: number; pdfUsd: number; pdfWorstUsd: number; reacao: 'sim' | 'nao' | 'desconhecido'; fx: number; otherTypUsd: number; otherWorstUsd: number; contentUsd: number }
+export function effective(c: PricingConfig, m: Measurements | null, useMeasured: boolean, x: Extras | null = null): Effective {
+  const mx = useMeasured ? measuredExtras(c, x) : null
   const mm = useMeasured ? measuredMsgUsd(c, m) : null
   const mp = useMeasured ? measuredPdfUsd(c, m) : null
   const mr = useMeasured ? measuredReaction(m) : 'desconhecido'
@@ -71,13 +92,16 @@ export function effective(c: PricingConfig, m: Measurements | null, useMeasured:
     pdfWorstUsd: Math.max(mp?.worst ?? 0, c.pdf_cost_worst_usd),
     reacao: mr !== 'desconhecido' ? mr : c.wa_reacao_cobrada,
     fx: c.usd_brl * (1 + c.iof_pct / 100),
+    otherTypUsd: mx?.hasData ? mx.avg : (c.outros_ia_usd_tipico ?? 0.02),
+    otherWorstUsd: Math.max(mx?.hasData ? mx.max : 0, c.outros_ia_usd_pior ?? 0.3),
+    contentUsd: Math.max(mx?.content ?? 0, c.conteudo_mensal_usd ?? 0.05),
   }
 }
 
 export interface PlanCalc {
   price: number
-  typical: { ia: number; pdf: number; whatsapp: number; taxas: number; fixo: number; total: number; margin: number }
-  worst: { ia: number; pdf: number; whatsapp: number; taxas: number; fixo: number; total: number; margin: number }
+  typical: { ia: number; outras: number; pdf: number; whatsapp: number; taxas: number; fixo: number; total: number; margin: number }
+  worst: { ia: number; outras: number; pdf: number; whatsapp: number; taxas: number; fixo: number; total: number; margin: number }
   minPrice: number
   yearlyMonthly: number | null
   yearlyMarginWorst: number | null
@@ -89,24 +113,27 @@ export function calcPlan(c: PricingConfig, e: Effective, priceCents: number | nu
   const clients = l.clientes ?? 0
   const msgs = (l.mensagens_ia_mes ?? 0) + clients * (clientLimits?.mensagens_ia_mes ?? 0)
   const pdfs = (l.pdfs_mes ?? 0) + clients * (clientLimits?.pdfs_mes ?? 0)
-  const fixedShare = c.fixo_mes / Math.max(1, c.assinantes_previstos)
+  // Custo fixo por assinante: infraestrutura + conteúdo mensal compartilhado (frases e horóscopo).
+  const fixedShare = (c.fixo_mes + e.contentUsd * e.fx) / Math.max(1, c.assinantes_previstos)
+  const people = 1 + clients
   const usage = c.uso_tipico_pct / 100
   // Pior caso: toda mensagem gera uma resposta cobrada. Típico: se a Meta não cobra reação, só ~20% viram texto cobrado.
   const waFactorTypical = e.reacao === 'nao' ? 0.2 : 1
   const waFactorWorst = e.reacao === 'nao' ? 0.2 : 1
 
-  const build = (p: number, mult: number, pdfUsd: number, waFactor: number) => {
+  const build = (p: number, mult: number, pdfUsd: number, waFactor: number, otherUsd: number) => {
     const ia = msgs * mult * e.msgUsd * e.fx
+    const outras = people * otherUsd * e.fx
     const pdf = pdfs * mult * pdfUsd * e.fx
     const whatsapp = msgs * mult * waFactor * c.wa_cost_usd * e.fx
     const taxas = p > 0 ? p * (c.cartao_pct + c.imposto_pct) / 100 + c.cartao_fixo : 0
-    const total = ia + pdf + whatsapp + taxas + fixedShare
-    return { ia, pdf, whatsapp, taxas, fixo: fixedShare, total, margin: p > 0 ? ((p - total) / p) * 100 : -100 }
+    const total = ia + outras + pdf + whatsapp + taxas + fixedShare
+    return { ia, outras, pdf, whatsapp, taxas, fixo: fixedShare, total, margin: p > 0 ? ((p - total) / p) * 100 : -100 }
   }
-  const typical = build(price, usage, e.pdfUsd, waFactorTypical)
-  const worst = build(price, 1, e.pdfWorstUsd, waFactorWorst)
+  const typical = build(price, usage, e.pdfUsd, waFactorTypical, e.otherTypUsd)
+  const worst = build(price, 1, e.pdfWorstUsd, waFactorWorst, e.otherWorstUsd)
   // Preço mínimo para a margem mínima no pior caso: p = (custos fixos por assinante) / (1 - margem - taxas%)
-  const variable = worst.ia + worst.pdf + worst.whatsapp + c.cartao_fixo + fixedShare
+  const variable = worst.ia + worst.outras + worst.pdf + worst.whatsapp + c.cartao_fixo + fixedShare
   const denom = 1 - (c.margem_minima_pct + c.cartao_pct + c.imposto_pct) / 100
   const minPrice = denom > 0 ? variable / denom : Infinity
 
@@ -114,7 +141,7 @@ export function calcPlan(c: PricingConfig, e: Effective, priceCents: number | nu
   if (yearlyCents) {
     yearlyMonthly = yearlyCents / 100 / 12
     const taxasAno = ((yearlyCents / 100) * (c.cartao_pct + c.imposto_pct) / 100 + c.cartao_fixo) / 12
-    const totalAno = worst.ia + worst.pdf + worst.whatsapp + taxasAno + fixedShare
+    const totalAno = worst.ia + worst.outras + worst.pdf + worst.whatsapp + taxasAno + fixedShare
     yearlyMarginWorst = ((yearlyMonthly - totalAno) / yearlyMonthly) * 100
   }
   return { price, typical, worst, minPrice, yearlyMonthly, yearlyMarginWorst }

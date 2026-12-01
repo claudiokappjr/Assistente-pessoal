@@ -63,7 +63,7 @@ export function DashboardPage() {
           <div className="mt-0.5 text-xs text-stone-500">{pendingDrafts ? `${pendingDrafts} para confirmar` : 'Tudo em dia'}</div>
         </Link>
         {modules.map((m) => {
-          const Icon = MODULE_ICONS[m.key]
+          const Icon = MODULE_ICONS[m.key] ?? Inbox
           return (
             <Link key={m.key} to={`/app/${m.key}`} className="card group !p-4 transition hover:border-brand-300">
               <div className="flex items-start justify-between">

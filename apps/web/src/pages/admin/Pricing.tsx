@@ -4,7 +4,7 @@ import { Link } from 'react-router-dom'
 import { Alert, PageHeader, Spinner } from '../../components/ui'
 import { errorMessage, supabase } from '../../lib/supabase'
 import type { Module } from '../../lib/types'
-import { brl, calcPlan, effective, measuredMsgUsd, measuredPdfUsd, measuredReaction, pct, type Measurements, type PlanLimits, type PricingConfig } from './pricingCalc'
+import { brl, calcPlan, effective, measuredExtras, measuredMsgUsd, measuredPdfUsd, measuredReaction, pct, type Extras, type Measurements, type PlanLimits, type PricingConfig } from './pricingCalc'
 
 interface PlanRow {
   id: string; key: string; name: string; audience: 'individual' | 'professional'; description: string | null
@@ -24,6 +24,9 @@ const CONFIG_FIELDS: { key: keyof PricingConfig; label: string; hint?: string; s
   { key: 'msg_cost_usd', label: 'Custo por mensagem (US$) se não houver medição', step: '0.0001' },
   { key: 'pdf_cost_usd', label: 'Custo médio por PDF (US$) se não houver medição', step: '0.01' },
   { key: 'pdf_cost_worst_usd', label: 'Custo de um PDF grande (US$), pior caso', step: '0.01' },
+  { key: 'outros_ia_usd_tipico', label: 'Outras IA por pessoa/mês (US$), típico', hint: 'Usado enquanto não houver medição.', step: '0.01' },
+  { key: 'outros_ia_usd_pior', label: 'Outras IA por pessoa/mês (US$), pior caso', step: '0.01' },
+  { key: 'conteudo_mensal_usd', label: 'Místico: conteúdo do mês (US$, mínimo)', step: '0.01' },
   { key: 'wa_cost_usd', label: 'WhatsApp: custo por resposta (US$)', step: '0.0001' },
   { key: 'uso_tipico_pct', label: 'Uso típico (% do limite)', hint: 'Quanto do limite um cliente comum usa.' },
   { key: 'cartao_pct', label: 'Taxa do cartão (%)', step: '0.01' },
@@ -41,6 +44,7 @@ const dt = (s: string | null) => (s ? new Date(s).toLocaleDateString('pt-BR') : 
 export function AdminPricingPage() {
   const [cfg, setCfg] = useState<PricingConfig | null>(null)
   const [meas, setMeas] = useState<Measurements | null>(null)
+  const [extras, setExtras] = useState<Extras | null>(null)
   const [plans, setPlans] = useState<PlanRow[] | null>(null)
   const [modules, setModules] = useState<Module[]>([])
   const [reqs, setReqs] = useState<Req[]>([])
@@ -49,13 +53,15 @@ export function AdminPricingPage() {
   const [cfgOpen, setCfgOpen] = useState(false)
 
   const load = useCallback(async () => {
-    const [c, m, p, mo, r] = await Promise.all([
+    const [c, m, p, mo, r, x] = await Promise.all([
       supabase.from('pricing_config').select('data').maybeSingle(),
       supabase.rpc('admin_cost_measurements'),
       supabase.from('plans').select('*, plan_modules(module_key)').order('audience').order('sort_order'),
       supabase.from('modules').select('*').eq('is_active', true).order('sort_order'),
       supabase.rpc('admin_billing_requests'),
+      supabase.rpc('admin_cost_extras'),
     ])
+    setExtras((x.data ?? null) as Extras | null)
     setCfg((c.data?.data ?? null) as PricingConfig | null)
     setMeas((m.data ?? null) as Measurements | null)
     setPlans(((p.data ?? []) as PlanRow[]).filter((x) => x.is_active || x.published || x.internal))
@@ -64,7 +70,7 @@ export function AdminPricingPage() {
   }, [])
   useEffect(() => { void load() }, [load])
 
-  const eff = useMemo(() => (cfg ? effective(cfg, meas, useMeasured) : null), [cfg, meas, useMeasured])
+  const eff = useMemo(() => (cfg ? effective(cfg, meas, useMeasured, extras) : null), [cfg, meas, useMeasured, extras])
   const clientPlan = plans?.find((p) => p.key === 'cliente_pro') ?? null
 
   async function saveConfig() {
@@ -75,7 +81,7 @@ export function AdminPricingPage() {
   }
 
   if (!cfg || !plans || !eff) return <Spinner className="size-6" />
-  const mMsg = measuredMsgUsd(cfg, meas), mPdf = measuredPdfUsd(cfg, meas), mReac = measuredReaction(meas)
+  const mMsg = measuredMsgUsd(cfg, meas), mPdf = measuredPdfUsd(cfg, meas), mReac = measuredReaction(meas), mX = measuredExtras(cfg, extras)
 
   return (
     <div>
@@ -88,13 +94,16 @@ export function AdminPricingPage() {
         <div className="mb-2 flex items-center gap-2"><Calculator className="size-5 text-brand-600" /><h2 className="flex-1 text-base font-bold">Consumo real (últimos 90 dias)</h2>
           <label className="flex items-center gap-1.5 text-xs font-semibold"><input type="checkbox" className="accent-brand-600" checked={useMeasured} onChange={(e) => setUseMeasured(e.target.checked)} /> usar o medido</label>
         </div>
-        <div className="grid gap-2 text-sm sm:grid-cols-3">
+        <div className="grid gap-2 text-sm sm:grid-cols-3 lg:grid-cols-5">
           <Stat label="Custo por mensagem" value={mMsg != null ? `R$ ${(mMsg * eff.fx).toFixed(4).replace('.', ',')}` : 'sem dados'}
             hint={meas?.mensagens?.total ? `${meas.mensagens.total} mensagens · ${meas.mensagens.revisadas} revisadas pelo modelo maior` : 'Usando o valor dos parâmetros.'} />
           <Stat label="Custo por PDF" value={mPdf ? `${brl(mPdf.avg * eff.fx)} (maior ${brl(mPdf.worst * eff.fx)})` : 'sem dados'}
             hint={mPdf ? `${mPdf.n} leituras` : 'Começou a medir hoje; usando o valor dos parâmetros.'} />
           <Stat label="Reação no WhatsApp é cobrada?" value={mReac === 'sim' ? 'Sim' : mReac === 'nao' ? 'Não' : 'Ainda não se sabe'}
             hint={mReac === 'desconhecido' ? 'Até a Meta confirmar, o cálculo considera que sim (pior caso).' : 'Informado pela própria Meta.'} />
+          <Stat label="Outras IA por pessoa/mês" value={mX?.hasData ? `${brl(mX.avg * eff.fx)} (maior ${brl(mX.max * eff.fx)})` : 'sem dados'}
+            hint="Calorias das refeições e treinos, receitas, cardápio, sonhos, categorias. No pior caso usa o maior valor ou o dos parâmetros." />
+          <Stat label="Místico (conteúdo do mês)" value={brl(eff.contentUsd * eff.fx)} hint="Frases e horóscopo gerados 1 vez por mês para todos; entra no custo fixo." />
         </div>
         {meas?.por_usuario?.usuarios ? <p className="mt-2 text-xs text-stone-500">Mensagens por pessoa nos últimos 30 dias: média {meas.por_usuario.media}, maior {meas.por_usuario.maior} ({meas.por_usuario.usuarios} pessoas).</p> : null}
       </section>
@@ -112,7 +121,7 @@ export function AdminPricingPage() {
               {CONFIG_FIELDS.map((f) => (
                 <label key={f.key} className="block">
                   <span className="label !mb-0.5 text-xs">{f.label}</span>
-                  <input className="input" type="number" step={f.step ?? '1'} value={String(cfg[f.key])}
+                  <input className="input" type="number" step={f.step ?? '1'} value={String(cfg[f.key] ?? '')}
                     onChange={(e) => setCfg({ ...cfg, [f.key]: Number(e.target.value) })} />
                   {f.hint && <span className="text-[11px] text-stone-500">{f.hint}</span>}
                 </label>
@@ -272,7 +281,7 @@ function PlanEditor({ plan, cfg, eff, clientPlan, modules, onSaved }: {
       {!plan.internal && (
         <div className="mt-3 rounded-2xl bg-stone-50 p-3 text-sm dark:bg-stone-900">
           <div className="grid grid-cols-3 gap-1 text-center text-[11px] text-stone-500"><span /><span>Típico</span><span>Pior caso</span></div>
-          {([['IA (mensagens)', 'ia'], ['Leitura de PDFs', 'pdf'], ['WhatsApp', 'whatsapp'], ['Cartão + imposto', 'taxas'], ['Parte do custo fixo', 'fixo']] as const).map(([l, k]) => (
+          {([['IA (mensagens)', 'ia'], ['Outras IA', 'outras'], ['Leitura de PDFs', 'pdf'], ['WhatsApp', 'whatsapp'], ['Cartão + imposto', 'taxas'], ['Custo fixo + Místico', 'fixo']] as const).map(([l, k]) => (
             <div key={k} className="grid grid-cols-3 gap-1 tabular-nums"><span className="text-xs">{l}</span><span className="text-center">{brl(r.typical[k])}</span><span className="text-center">{brl(r.worst[k])}</span></div>
           ))}
           <div className="mt-1 grid grid-cols-3 gap-1 border-t border-stone-200 pt-1 font-bold tabular-nums dark:border-stone-700"><span className="text-xs">Custo total</span><span className="text-center">{brl(r.typical.total)}</span><span className="text-center">{brl(r.worst.total)}</span></div>

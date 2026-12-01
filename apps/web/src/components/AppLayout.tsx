@@ -1,14 +1,16 @@
 import {
   Activity, Apple, BarChart3, CalendarCheck, Brain, Briefcase, CalendarDays, CircleUser, Dumbbell, HeartPulse, Home, Inbox,
   LayoutGrid, Link2, LogOut, Menu, MessageCircle, Moon, ScrollText, Settings, Shield, Sparkles, UserPlus, Users, Wallet, X,
-  Rocket, type LucideIcon,
+  Rocket, Star, Lightbulb, type LucideIcon,
 } from 'lucide-react'
 import { UpdateButton } from './UpdateButton'
 import { GameChip, GameProvider } from '../game/GameProvider'
 import { GuideTab } from '../game/GuideTab'
 import { PlanBanner } from './MyPlan'
 import { BasicsPrompt } from '../modules/wellness/HealthProfile'
-import { useState } from 'react'
+import { DailyPhrase } from '../modules/mystic/MysticPage'
+import { useEffect, useState } from 'react'
+import { supabase } from '../lib/supabase'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { usePendingCounts } from '../lib/pending'
@@ -20,7 +22,7 @@ interface Item { to: string; label: string; icon: LucideIcon; module?: string; e
 
 export const MODULE_ICONS: Record<string, LucideIcon> = {
   agenda: CalendarDays, financas: Wallet, saude: HeartPulse, psicanalise: Moon,
-  nutricao: Apple, exercicios: Dumbbell, ciclo: Activity, memorias: Sparkles,
+  nutricao: Apple, exercicios: Dumbbell, ciclo: Activity, memorias: Sparkles, mistico: Star,
 }
 
 const NAV: Record<Area, Item[]> = {
@@ -35,8 +37,10 @@ const NAV: Record<Area, Item[]> = {
     { to: '/app/exercicios', label: 'Exercícios', icon: Dumbbell, module: 'exercicios' },
     { to: '/app/ciclo', label: 'Ciclo', icon: Activity, module: 'ciclo' },
     { to: '/app/memorias', label: 'Memórias', icon: Sparkles, module: 'memorias' },
+    { to: '/app/mistico', label: 'Místico', icon: Star, module: 'mistico' },
     { to: '/app/consultas', label: 'Minhas consultas', icon: CalendarCheck },
     { to: '/app/profissionais', label: 'Meus profissionais', icon: Users },
+    { to: '/app/sugestoes', label: 'Sugestões', icon: Lightbulb, module: 'sugestoes' },
     { to: '/app/configuracoes', label: 'Configurações', icon: Settings },
   ],
   pro: [
@@ -53,6 +57,7 @@ const NAV: Record<Area, Item[]> = {
     { to: '/admin/vinculos', label: 'Vínculos', icon: Link2 },
     { to: '/admin/catalogo', label: 'Planos e custos', icon: Briefcase },
     { to: '/admin/integracoes', label: 'Integrações', icon: MessageCircle },
+    { to: '/admin/sugestoes', label: 'Sugestões', icon: Lightbulb },
     { to: '/admin/auditoria', label: 'Auditoria', icon: ScrollText },
   ],
 }
@@ -80,6 +85,13 @@ export function AppLayout({ area }: { area: Area }) {
   const navigate = useNavigate()
   const location = useLocation()
   const enabled = new Set(modules.map((m) => m.key))
+  // "Sugestões" só aparece para quem o admin liberou.
+  const [canSuggest, setCanSuggest] = useState(false)
+  useEffect(() => {
+    if (area !== 'app' || !session) return
+    void supabase.from('suggestion_access').select('user_id').eq('user_id', session.user.id).maybeSingle().then(({ data }) => setCanSuggest(!!data))
+  }, [area, session])
+  if (canSuggest) enabled.add('sugestoes')
   const items = NAV[area].filter((i) => !i.module || enabled.has(i.module))
   const pending = usePendingCounts(area === 'app')
   const countFor = (i: Item) => (i.to === '/app/caixa-de-entrada' ? pending.total : i.to === '/app/profissionais' ? pending.profissionais : i.module ? pending[i.module] : 0) ?? 0
@@ -180,6 +192,7 @@ export function AppLayout({ area }: { area: Area }) {
             </NavLink>
           )}
           {area === 'app' && accountLoaded && hasActiveSubscription && <PlanBanner />}
+          {area === 'app' && accountLoaded && hasActiveSubscription && <DailyPhrase withMystic={enabled.has('mistico')} />}
           {area === 'app' && accountLoaded && hasActiveSubscription && <BasicsPrompt />}
           {area === 'app' && accountLoaded && !hasActiveSubscription && !OPEN_WITHOUT_PLAN.includes(location.pathname)
             ? <PendingSubscription subscriptions={subscriptions} />

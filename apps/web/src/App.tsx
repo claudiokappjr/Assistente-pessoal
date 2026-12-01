@@ -26,6 +26,8 @@ import { BecomeProfessionalPage, ProClientDetailPage, ProClientsPage, ProDashboa
 import { ForgotPasswordPage, LoginPage, ResetPasswordPage, SignupPage } from './pages/public/Auth'
 import { LandingPage, LegalPage, ProfessionalsCatalogPage } from './pages/public/Landing'
 import { PricingPage } from './pages/public/Pricing'
+import { MysticPage } from './modules/mystic/MysticPage'
+import { SuggestionsPage, AdminSuggestionsPage } from './pages/app/Suggestions'
 import { AdminPricingPage } from './pages/admin/Pricing'
 import { SharedRecipePage } from './pages/public/SharedRecipe'
 
@@ -64,6 +66,8 @@ export default function App() {
             <Route path="exercicios" element={<ExercisePage />} />
             <Route path="psicanalise" element={<PsychPage />} />
             <Route path="ciclo" element={<CyclePage />} />
+            <Route path="mistico" element={<MysticPage />} />
+            <Route path="sugestoes" element={<SuggestionsPage />} />
             <Route path="financas" element={<FinancePage />} />
             <Route path="consulta/:id" element={<VideoCallPage />} />
             <Route path="consultas" element={<MyConsultationsPage />} />
@@ -92,6 +96,7 @@ export default function App() {
             <Route path="catalogo" element={<AdminPricingPage />} />
             <Route path="integracoes" element={<AdminIntegrationsPage />} />
             <Route path="auditoria" element={<AdminAuditPage />} />
+            <Route path="sugestoes" element={<AdminSuggestionsPage />} />
           </Route>
 
           <Route path="*" element={<Navigate to="/" replace />} />
