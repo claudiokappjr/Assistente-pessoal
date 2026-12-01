@@ -1,5 +1,6 @@
 import { CalendarClock, Check, HandCoins, Pencil, Plus, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Alert, EmptyState, Spinner } from '../../components/ui'
 import { errorMessage, supabase } from '../../lib/supabase'
 import { money, todayISO } from '../config'
@@ -180,6 +181,10 @@ export function OpenItemsTab() {
   const [received, setReceived] = useState<Tx[]>([])
   const [payer, setPayer] = useState('')
   const [edit, setEdit] = useState<Tx | 'novo' | null>(null)
+  const [sp, setSp] = useSearchParams()
+  useEffect(() => {
+    if (sp.get('novo') === '1' && !readOnly) { setEdit('novo'); const p = new URLSearchParams(sp); p.delete('novo'); setSp(p, { replace: true }) }
+  }, [sp, setSp, readOnly])
   const [settle, setSettle] = useState<Tx | null>(null)
   const [msg, setMsg] = useState('')
   const load = useCallback(async () => {

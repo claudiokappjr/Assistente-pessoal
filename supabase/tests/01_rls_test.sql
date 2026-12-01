@@ -1130,4 +1130,21 @@ update public.fin_accounts set agency = '1111' where id = '00000000-0000-0000-00
 select test.ok((select name from public.fin_accounts where id = '00000000-0000-0000-0000-0000000000a9') = 'Conta da fazenda', 'Apelido digitado é mantido');
 rollback;
 
+-- Gamificação: XP vem do catálogo, missão conta uma vez, sequência de dias.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select public.game_complete('fin.conta');
+select public.game_complete('fin.conta');
+select test.ok((public.game_status() ->> 'xp')::int = 20, 'Missão dá XP uma vez só');
+select test.fails($$select public.game_complete('trapaca')$$, 'Não aceita missão inventada');
+select test.fails($$update public.game_progress set xp = 99999$$, 'Ninguém altera o próprio XP direto');
+insert into public.finance_transactions (kind, amount_cents, description) values ('despesa', 100, 'x');
+select test.ok((public.game_status() ->> 'streak')::int >= 1, 'Registro de hoje conta na sequência');
+select public.game_tour_seen('financas');
+select test.ok((public.game_status() -> 'tours') ? 'financas', 'Tour marcado como visto');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select test.ok((select count(*) from public.game_progress where owner_id = '00000000-0000-0000-0000-00000000000a') = 0, 'Ninguém vê o progresso de outra pessoa');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

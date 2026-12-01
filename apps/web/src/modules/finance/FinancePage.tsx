@@ -11,7 +11,9 @@ import { SearchSelect } from '../../components/SearchSelect'
 import { FinProvider, finNorm, Modal, useFin } from './data'
 import { AssetsTab, DebtsTab, debtBalance, ProjectsTab } from './Patrimony'
 import { ReconcileTab } from './Reconcile'
+import { FinanceJourney } from './Journey'
 import { BankSelect } from './AccountPicker'
+import { createAsset, createDebt, createProject } from './quickAdd'
 import { OpenItemsTab } from './Receivables'
 import { assetOptions, ACCOUNT_KINDS, br, centsToInput, groupOf, parseMoney, PAYER_KINDS, position, type Account, type Category, type Payer, type PayerKind, type Rule, type Tx } from './lib'
 
@@ -32,7 +34,7 @@ const Money = ({ cents, className = '' }: { cents: number; className?: string })
 
 // ------------------------------------------------------------------ lançamento (criar/editar)
 function TxForm({ initial, onClose, onSaved }: { initial: Tx | null; onClose: () => void; onSaved: () => void }) {
-  const { accounts, categories, assets, projects, debts, payers } = useFin()
+  const { accounts, categories, assets, projects, debts, payers, reload } = useFin()
   const [f, setF] = useState({
     kind: initial?.kind ?? 'despesa', status: initial?.status ?? 'realizado', description: initial?.description ?? '', amount: centsToInput(initial?.amount_cents),
     occurred_on: initial?.occurred_on ?? todayISO(), due_on: initial?.due_on ?? '', account_id: initial?.account_id ?? '', category_id: initial?.category_id ?? '',
@@ -78,9 +80,9 @@ function TxForm({ initial, onClose, onSaved }: { initial: Tx | null; onClose: ()
           <select className="input" value={f.account_id} onChange={set('account_id')}><option value="">Conta…</option>{accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>
         </div>
         <div className="grid grid-cols-3 gap-2">
-          <SearchSelect collapsible value={f.asset_id} onChange={(v) => setF((x) => ({ ...x, asset_id: v }))} placeholder="Bem…" options={assetOptions(assets)} />
-          <SearchSelect value={f.project_id} onChange={(v) => setF((x) => ({ ...x, project_id: v }))} placeholder="Projeto…" options={projects.map((p) => ({ value: p.id, label: p.name }))} />
-          <SearchSelect value={f.debt_id} onChange={(v) => setF((x) => ({ ...x, debt_id: v }))} placeholder="Dívida…" options={debts.map((d) => ({ value: d.id, label: d.name }))} />
+          <SearchSelect collapsible value={f.asset_id} onChange={(v) => setF((x) => ({ ...x, asset_id: v }))} placeholder="Bem…" options={assetOptions(assets)} createLabel="Novo bem" onCreate={(n) => createAsset(n, reload, setError, (id) => setF((x) => ({ ...x, asset_id: id })))} />
+          <SearchSelect value={f.project_id} onChange={(v) => setF((x) => ({ ...x, project_id: v }))} placeholder="Projeto…" options={projects.map((p) => ({ value: p.id, label: p.name }))} createLabel="Novo projeto" onCreate={(n) => createProject(n, reload, setError, (id) => setF((x) => ({ ...x, project_id: id })))} />
+          <SearchSelect value={f.debt_id} onChange={(v) => setF((x) => ({ ...x, debt_id: v }))} placeholder="Dívida…" options={debts.map((d) => ({ value: d.id, label: d.name }))} createLabel="Nova dívida" onCreate={(n) => createDebt(n, reload, setError, (id) => setF((x) => ({ ...x, debt_id: id })))} />
         </div>
         {f.kind === 'receita' && <select className="input" value={f.payer_id} onChange={set('payer_id')}><option value="">Recebido de… (empregador, cliente — opcional)</option>{payers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>}
         <input className="input" placeholder="Forma de pagamento (opcional)" value={f.payment_method} onChange={set('payment_method')} />
@@ -386,14 +388,20 @@ function Inner({ embedded }: { embedded: boolean }) {
   const [params, setParams] = useSearchParams()
   const tab = (TABS.some((t) => t.key === params.get('aba')) ? params.get('aba') : 'resumo') as TabKey
   const go = (t: TabKey) => { const p = new URLSearchParams(params); p.set('aba', t); setParams(p, { replace: true }) }
+  // Ir para uma aba já com uma ação (ex.: importar=1 abre a importação).
+  const goWith = useCallback((t: string, extra?: Record<string, string>) => {
+    const p = new URLSearchParams(); p.set('aba', t); for (const [k, v] of Object.entries(extra ?? {})) p.set(k, v)
+    setParams(p, { replace: true }); window.scrollTo({ top: 0, behavior: 'smooth' })
+  }, [setParams])
   const [rk, setRk] = useState(0)
   return (
     <div>
       {!embedded && <PageHeader title="Finanças" subtitle="Contas, conciliação do extrato, patrimônio, projetos e dívidas." actions={!readOnly && <Link to="/app/assistente" className="btn-outline"><Sparkles className="size-4" /> Pelo assistente</Link>} />}
       {!embedded && !readOnly && <PendingDrafts moduleKey="financas" moduleName="Finanças" onDecided={() => setRk((k) => k + 1)} />}
-      <div className="-mx-1 mb-5 flex gap-1 overflow-x-auto px-1 pb-1">
+      {!embedded && <FinanceJourney go={goWith} />}
+      <div data-tour="fin-tabs" className="-mx-1 mb-5 flex gap-1.5 overflow-x-auto px-1 pb-2 pt-0.5">
         {TABS.map((t) => (
-          <button key={t.key} onClick={() => go(t.key)} className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-2 text-sm font-medium ${tab === t.key ? 'bg-stone-900 text-white dark:bg-white dark:text-stone-900' : 'bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300'}`}><t.icon className="size-4" />{t.label}</button>
+          <button key={t.key} data-tour={`fin-tab-${t.key}`} onClick={() => go(t.key)} className={`flex shrink-0 items-center gap-1.5 rounded-2xl border-2 px-3 py-2 text-sm font-bold transition ${tab === t.key ? 'border-ink bg-brand-500 text-white shadow-[2px_2px_0_0_var(--color-ink)]' : 'border-stone-200 bg-white text-stone-600 hover:border-brand-300 dark:border-stone-700 dark:bg-[#211a3d] dark:text-stone-300'}`}><t.icon className="size-4" />{t.label}</button>
         ))}
       </div>
       {!loaded ? <Spinner className="size-6" /> : (

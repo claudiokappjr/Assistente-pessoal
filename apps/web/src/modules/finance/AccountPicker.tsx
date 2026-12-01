@@ -12,8 +12,18 @@ import { ACCOUNT_KINDS, type Account } from './lib'
 export function AccountPicker({ value, onChange, exclude, placeholder = 'Escolher conta…', big = false, includeArchived = false }: {
   value: string; onChange: (id: string) => void; exclude?: string; placeholder?: string; big?: boolean; includeArchived?: boolean
 }) {
-  const { accounts, balances, banks } = useFin()
+  const { accounts, balances, banks, reload, readOnly } = useFin()
   const [open, setOpen] = useState(false)
+  const [adding, setAdding] = useState<{ kind: string; bank_id: string; bank: string; agency: string; account_number: string } | null>(null)
+  const [addErr, setAddErr] = useState('')
+  async function addAccount() {
+    if (!adding) return
+    if (!adding.bank_id) return setAddErr('Escolha o banco.')
+    const { data, error } = await supabase.from('fin_accounts').insert({ name: '', kind: adding.kind, bank_id: adding.bank_id, bank: adding.bank,
+      agency: adding.agency.trim() || null, account_number: adding.account_number.trim() || null }).select('id').single()
+    if (error) return setAddErr(error.message)
+    await reload(); onChange(data.id); setAdding(null); setOpen(false)
+  }
   const [q, setQ] = useState('')
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const list = accounts.filter((a) => a.id !== exclude && (includeArchived || !a.archived))
@@ -49,6 +59,21 @@ export function AccountPicker({ value, onChange, exclude, placeholder = 'Escolhe
             <button type="button" className="btn-ghost !p-1.5" onClick={() => setOpen(false)} aria-label="Fechar"><X className="size-4" /></button>
           </div>
           {groups.length === 0 && <p className="px-2 py-3 text-sm text-stone-500">Nenhuma conta encontrada.</p>}
+          {!readOnly && (adding ? (
+            <div className="mb-2 space-y-2 rounded-2xl border-2 border-brand-300 bg-brand-50/60 p-2.5 dark:border-brand-800 dark:bg-brand-900/20">
+              <div className="text-sm font-bold">Nova conta</div>
+              <div className="grid grid-cols-2 gap-2">
+                <select className="input !py-1.5" value={adding.kind} onChange={(e) => setAdding({ ...adding, kind: e.target.value })}>{Object.entries(ACCOUNT_KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
+                <BankSelect value={adding.bank_id} onChange={(id, name) => setAdding({ ...adding, bank_id: id, bank: name })} />
+                <input className="input !py-1.5" placeholder="Agência" value={adding.agency} onChange={(e) => setAdding({ ...adding, agency: e.target.value })} />
+                <input className="input !py-1.5" placeholder={adding.kind === 'cartao' ? 'Final do cartão' : 'Conta'} value={adding.account_number} onChange={(e) => setAdding({ ...adding, account_number: e.target.value })} />
+              </div>
+              {addErr && <p className="text-xs text-red-600">{addErr}</p>}
+              <div className="flex gap-2"><button type="button" className="btn-ghost !py-1.5" onClick={() => setAdding(null)}>Cancelar</button><button type="button" className="btn-primary ml-auto !py-1.5" onClick={() => void addAccount()}>Criar e escolher</button></div>
+            </div>
+          ) : (
+            <button type="button" className="mb-1 flex w-full items-center gap-1 rounded-lg px-2 py-1.5 text-sm font-bold text-brand-700 hover:bg-brand-50 dark:text-brand-300 dark:hover:bg-white/10" onClick={() => { setAddErr(''); setAdding({ kind: 'corrente', bank_id: '', bank: '', agency: '', account_number: '' }) }}><Plus className="size-4" /> Nova conta (não está na lista)</button>
+          ))}
           {groups.map(([bank, accs]) => {
             const isOpen = !!q || expanded.has(bank) || groups.length === 1 || accs.some((a) => a.id === value)
             const total = accs.reduce((s, a) => s + (balances.get(a.id) ?? a.opening_balance_cents), 0)

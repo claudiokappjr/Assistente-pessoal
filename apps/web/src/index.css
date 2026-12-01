@@ -3,61 +3,87 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --font-display: "Fraunces", ui-serif, Georgia, serif;
+  --font-sans: "Nunito", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-display: "Fredoka", "Nunito", ui-rounded, system-ui, sans-serif;
 
-  /* Paleta: verde-floresta profundo + areia. Neutros quentes. */
-  --color-brand-50: #eef5f2;
-  --color-brand-100: #d5e7e0;
-  --color-brand-200: #abcfc1;
-  --color-brand-300: #7cb19d;
-  --color-brand-400: #4f8f78;
-  --color-brand-500: #35735e;
-  --color-brand-600: #295b4b;
-  --color-brand-700: #1f3d36;
-  --color-brand-800: #182f2a;
-  --color-brand-900: #10201d;
-  --color-sand-100: #f7f4ee;
-  --color-sand-200: #efe8da;
-  --color-sand-300: #e8dcc4;
+  /* Paleta "adesivo": roxo-uva + amarelo-sol, verde-limão, coral e céu. Contorno em tinta escura. */
+  --color-brand-50: #f4f0ff;
+  --color-brand-100: #e7ddff;
+  --color-brand-200: #cfbdff;
+  --color-brand-300: #b096ff;
+  --color-brand-400: #9170ff;
+  --color-brand-500: #7650f5;
+  --color-brand-600: #643be3;
+  --color-brand-700: #522bc4;
+  --color-brand-800: #3e1f99;
+  --color-brand-900: #2a1569;
+  --color-ink: #1d1442;
+  --color-sun: #ffc93c;
+  --color-lime: #a3e635;
+  --color-coral: #ff7a59;
+  --color-sky: #4cc9f0;
+  --color-bubble: #ff8fc7;
+  --color-sand-100: #fff8ec;
+  --color-sand-200: #ffefcf;
+  --color-sand-300: #ffe1a6;
 }
 
 @layer base {
   html { -webkit-tap-highlight-color: transparent; }
   body {
-    @apply bg-sand-100 text-stone-800 antialiased dark:bg-stone-950 dark:text-stone-200;
-    font-feature-settings: "cv11", "ss01";
+    @apply bg-sand-100 text-stone-800 antialiased dark:bg-[#151129] dark:text-stone-200;
+    background-image: radial-gradient(rgba(29, 20, 66, 0.07) 1.2px, transparent 1.2px);
+    background-size: 18px 18px;
   }
-  h1, h2, h3 { @apply text-stone-900 dark:text-stone-50; }
+  .dark body { background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1.2px, transparent 1.2px); }
+  h1, h2, h3 { @apply font-display text-ink dark:text-stone-50; }
 }
 
+/* Cartões e botões em estilo "adesivo": contorno grosso e sombra deslocada. */
 @utility card {
-  @apply rounded-2xl border border-stone-200/80 bg-white p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] dark:border-stone-800 dark:bg-stone-900;
+  @apply rounded-3xl border-[2.5px] border-ink bg-white p-5 shadow-[4px_4px_0_0_var(--color-ink)] dark:border-stone-600 dark:bg-[#211a3d] dark:shadow-[4px_4px_0_0_#000];
 }
 @utility btn {
-  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50;
+  @apply inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-50;
 }
 @utility btn-primary {
-  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 bg-brand-700 text-white hover:bg-brand-600 dark:bg-brand-500 dark:hover:bg-brand-400;
+  @apply inline-flex items-center justify-center gap-2 rounded-2xl border-2 border-ink bg-brand-500 px-4 py-2.5 text-sm font-bold text-white shadow-[3px_3px_0_0_var(--color-ink)] transition hover:-translate-y-px hover:bg-brand-600 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none disabled:cursor-not-allowed disabled:opacity-50 dark:border-black dark:shadow-[3px_3px_0_0_#000];
 }
 @utility btn-ghost {
-  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 text-stone-700 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800;
+  @apply inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-bold text-stone-700 transition hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-stone-300 dark:hover:bg-white/10;
 }
 @utility btn-outline {
-  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 border border-stone-300 text-stone-800 hover:bg-stone-50 dark:border-stone-700 dark:text-stone-200 dark:hover:bg-stone-800;
+  @apply inline-flex items-center justify-center gap-2 rounded-2xl border-2 border-ink bg-white px-4 py-2.5 text-sm font-bold text-ink shadow-[2px_2px_0_0_var(--color-ink)] transition hover:-translate-y-px hover:bg-sun/30 active:translate-x-[2px] active:translate-y-[2px] active:shadow-none disabled:cursor-not-allowed disabled:opacity-50 dark:border-stone-500 dark:bg-[#2a2250] dark:text-stone-100 dark:shadow-[2px_2px_0_0_#000];
 }
 @utility btn-danger {
-  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-50 text-red-700 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950;
+  @apply inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-bold text-red-700 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-red-400 dark:hover:bg-red-950;
 }
 @utility input {
-  @apply w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm outline-none transition placeholder:text-stone-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/15 dark:border-stone-700 dark:bg-stone-900;
+  @apply w-full rounded-2xl border-2 border-stone-300 bg-white px-3.5 py-2.5 text-sm font-semibold outline-none transition placeholder:font-normal placeholder:text-stone-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-500/20 dark:border-stone-600 dark:bg-[#1b1534];
 }
 @utility label {
-  @apply mb-1.5 block text-sm font-medium text-stone-700 dark:text-stone-300;
+  @apply mb-1.5 block text-sm font-bold text-stone-700 dark:text-stone-300;
 }
 @utility badge {
-  @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium;
+  @apply inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-bold;
 }
+/* Etiqueta tipo adesivo (pílula com contorno). */
+@utility sticker {
+  @apply inline-flex items-center gap-1 rounded-full border-2 border-ink px-2.5 py-0.5 text-xs font-extrabold shadow-[2px_2px_0_0_var(--color-ink)] dark:border-black;
+}
+
+@keyframes pop {
+  0% { transform: scale(0.6); opacity: 0; }
+  70% { transform: scale(1.08); opacity: 1; }
+  100% { transform: scale(1); }
+}
+@keyframes wiggle {
+  0%, 100% { transform: rotate(0); }
+  25% { transform: rotate(-6deg); }
+  75% { transform: rotate(6deg); }
+}
+@utility animate-pop { animation: pop 0.45s cubic-bezier(.2,1.4,.4,1) both; }
+@utility animate-wiggle { animation: wiggle 0.6s ease-in-out 2; }
 
 @keyframes fadein {
   from { opacity: 0; transform: translateY(-4px); }

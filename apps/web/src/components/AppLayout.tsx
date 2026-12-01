@@ -4,6 +4,7 @@ import {
   Rocket, type LucideIcon,
 } from 'lucide-react'
 import { UpdateButton } from './UpdateButton'
+import { GameChip, GameProvider } from '../game/GameProvider'
 import { useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
@@ -63,10 +64,10 @@ const MOBILE: Record<Area, string[]> = {
 const AREA_LABEL: Record<Area, string> = { app: 'Pessoal', pro: 'Profissional', admin: 'Administração' }
 
 function linkClass(isActive: boolean) {
-  return `flex items-center gap-3 rounded-xl px-3 py-2 text-sm transition ${
+  return `flex items-center gap-3 rounded-2xl px-3 py-2 text-sm font-bold transition ${
     isActive
-      ? 'bg-brand-700 text-white dark:bg-brand-600'
-      : 'text-stone-600 hover:bg-stone-200/60 dark:text-stone-400 dark:hover:bg-stone-800'
+      ? 'border-2 border-ink bg-sun text-ink shadow-[2px_2px_0_0_var(--color-ink)] dark:border-black'
+      : 'border-2 border-transparent text-stone-600 hover:bg-brand-50 dark:text-stone-400 dark:hover:bg-white/10'
   }`
 }
 
@@ -131,7 +132,8 @@ export function AppLayout({ area }: { area: Area }) {
         )}
       </nav>
 
-      <div className="flex items-center gap-2 border-t border-stone-200 pt-3 dark:border-stone-800">
+      {area === 'app' && <div className="mb-2 hidden lg:block"><GameChip /></div>}
+      <div className="flex items-center gap-2 border-t-2 border-ink/20 pt-3 dark:border-stone-800">
         <div className="grid size-9 shrink-0 place-items-center rounded-full bg-sand-300 text-sm font-semibold text-brand-800 dark:bg-stone-800 dark:text-brand-300">
           {(profile?.display_name ?? session?.user.email ?? '?').slice(0, 1).toUpperCase()}
         </div>
@@ -147,8 +149,9 @@ export function AppLayout({ area }: { area: Area }) {
   )
 
   return (
+    <GameProvider>
     <div className="min-h-dvh lg:grid lg:grid-cols-[264px_1fr]">
-      <aside className="sticky top-0 hidden h-dvh border-r border-stone-200 bg-sand-100 p-4 lg:block dark:border-stone-800 dark:bg-stone-950">
+      <aside className="sticky top-0 hidden h-dvh border-r-[2.5px] border-ink bg-sand-200 p-4 lg:block dark:border-black dark:bg-[#1b1534]">
         {sidebar}
       </aside>
 
@@ -160,10 +163,10 @@ export function AppLayout({ area }: { area: Area }) {
       )}
 
       <div className="flex min-w-0 flex-col">
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-stone-200 bg-sand-100/90 px-4 py-3 backdrop-blur lg:hidden dark:border-stone-800 dark:bg-stone-950/90">
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b-[2.5px] border-ink bg-sand-200/95 px-3 py-2.5 backdrop-blur lg:hidden dark:border-black dark:bg-[#1b1534]/95">
           <button className="btn-ghost !p-2" onClick={() => setOpen(true)} aria-label="Abrir menu"><Menu className="size-5" /></button>
           <Logo compact />
-          <span className="flex items-center gap-1"><span className="text-xs font-medium text-stone-500">{AREA_LABEL[area]}</span><UpdateButton /></span>
+          <span className="flex items-center gap-1">{area === 'app' ? <GameChip /> : <span className="text-xs font-bold text-stone-500">{AREA_LABEL[area]}</span>}<UpdateButton /></span>
         </header>
 
         <main key={location.pathname} className="mx-auto w-full max-w-5xl flex-1 px-4 pb-28 pt-6 md:px-8 lg:pb-12 lg:pt-10">
@@ -178,10 +181,10 @@ export function AppLayout({ area }: { area: Area }) {
             : <Outlet />}
         </main>
 
-        <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t border-stone-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden dark:border-stone-800 dark:bg-stone-900/95">
+        <nav className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t-[2.5px] border-ink bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur lg:hidden dark:border-stone-800 dark:bg-stone-900/95">
           {mobileItems.slice(0, 2).map((i) => <MobileLink key={i.to} item={i} count={countFor(i)} />)}
           <NavLink to="/app/assistente" className="flex flex-col items-center justify-center">
-            <span className="-mt-5 grid size-12 place-items-center rounded-full bg-brand-700 text-white shadow-lg ring-4 ring-sand-100 dark:ring-stone-950">
+            <span className="-mt-5 grid size-13 place-items-center rounded-full border-[2.5px] border-ink bg-brand-500 text-white shadow-[3px_3px_0_0_var(--color-ink)] ring-4 ring-sand-100 dark:ring-[#151129]">
               <Brain className="size-5" />
             </span>
             <span className="mt-0.5 text-[10px] text-stone-500">Assistente</span>
@@ -190,6 +193,7 @@ export function AppLayout({ area }: { area: Area }) {
         </nav>
       </div>
     </div>
+    </GameProvider>
   )
 }
 
@@ -222,7 +226,7 @@ function PendingSubscription({ subscriptions }: { subscriptions: ReturnType<type
 
 function MobileLink({ item, count = 0 }: { item: Item; count?: number }) {
   return (
-    <NavLink to={item.to} end={item.end} className={({ isActive }) => `flex flex-col items-center gap-0.5 py-2.5 text-[10px] ${isActive ? 'text-brand-700 dark:text-brand-300' : 'text-stone-500'}`}>
+    <NavLink to={item.to} end={item.end} className={({ isActive }) => `flex flex-col items-center gap-0.5 py-2.5 text-[10px] ${isActive ? 'font-extrabold text-brand-600 dark:text-brand-300' : 'text-stone-500'}`}>
       <span className="relative">
         <item.icon className="size-5" />
         {count > 0 && <span className="absolute -right-2.5 -top-1.5 min-w-4 rounded-full bg-amber-500 px-1 text-center text-[10px] font-semibold leading-4 text-white">{count}</span>}

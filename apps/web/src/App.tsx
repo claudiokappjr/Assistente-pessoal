@@ -14,6 +14,7 @@ import { HealthPage } from './modules/health/HealthPage'
 import { ExercisePage } from './modules/wellness/ExercisePage'
 import { ProAgendaPage, ProFinancePage } from './pages/pro/ProAgenda'
 import { ProOnboardingPage } from './pages/pro/Onboarding'
+import { AchievementsPage } from './pages/app/Achievements'
 import { MyConsultationsPage } from './pages/app/MyConsultations'
 import { CallProvider, VideoCallPage } from './pages/VideoCall'
 import { FinancePage } from './modules/finance/FinancePage'
@@ -65,6 +66,7 @@ export default function App() {
             <Route path="consultas" element={<MyConsultationsPage />} />
             <Route path="profissionais" element={<MyProfessionalsPage />} />
             <Route path="configuracoes" element={<SettingsPage />} />
+            <Route path="conquistas" element={<AchievementsPage />} />
             <Route path="sou-profissional" element={<BecomeProfessionalPage />} />
           </Route>
 

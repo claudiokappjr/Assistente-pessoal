@@ -1,10 +1,12 @@
 import { AlertTriangle, ArrowRightLeft, Search, Plus, Scissors, Trash2, Check, CheckCheck, EyeOff, FileText, FileUp, Landmark, Link2, RotateCcw, Sparkles, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Alert, EmptyState, Spinner } from '../../components/ui'
 import { callFunction, errorMessage, supabase } from '../../lib/supabase'
 import { money } from '../config'
 import { SearchSelect } from '../../components/SearchSelect'
 import { AccountPicker, BankSelect } from './AccountPicker'
+import { createAsset, createDebt, createProject } from './quickAdd'
 import { OpenItemsBox } from './Receivables'
 import { makeSuggester, type Suggestion } from './suggest'
 import { finNorm, Modal, useFin } from './data'
@@ -411,14 +413,17 @@ function LineRow({ l, rule, receivables, open, onDone, onDraft }: { l: Statement
       </div>
       {more ? (
         <div className="mt-2 grid gap-2 sm:grid-cols-3">
-          <SearchSelect small value={c.asset_id} onChange={(v) => setC({ ...c, asset_id: v })} placeholder="Bem do patrimônio…" collapsible options={assetOptions(assets)} />
+          <SearchSelect small value={c.asset_id} onChange={(v) => setC({ ...c, asset_id: v })} placeholder="Bem do patrimônio…" collapsible options={assetOptions(assets)} createLabel="Novo bem"
+            onCreate={(name) => createAsset(name, reload, setError, (id) => setC({ ...c, asset_id: id }))} />
           {c.asset_id ? (
             <select className="input !py-1.5" value={c.asset_entry_kind} onChange={(e) => setC({ ...c, asset_entry_kind: e.target.value })}>
               <option value="">{kind === 'despesa' ? 'Compra / aporte' : 'Rendimento / receita'} (padrão)</option>
               {(['compra', 'venda', 'rendimento', 'despesa'] as const).map((k) => <option key={k} value={k}>{ENTRY_KINDS[k]}</option>)}
             </select>
-          ) : <SearchSelect small value={c.project_id} onChange={(v) => setC({ ...c, project_id: v })} placeholder="Projeto…" options={projects.filter((p) => p.status === 'ativo').map((p) => ({ value: p.id, label: p.name }))} />}
-          {kind === 'despesa' && <SearchSelect small value={c.debt_id} onChange={(v) => setC({ ...c, debt_id: v })} placeholder="Parcela de dívida…" options={debts.filter((d) => d.status === 'ativa').map((d) => ({ value: d.id, label: d.name }))} />}
+          ) : <SearchSelect small value={c.project_id} onChange={(v) => setC({ ...c, project_id: v })} placeholder="Projeto…" options={projects.filter((p) => p.status === 'ativo').map((p) => ({ value: p.id, label: p.name }))} createLabel="Novo projeto"
+            onCreate={(name) => createProject(name, reload, setError, (id) => setC({ ...c, project_id: id }))} />}
+          {kind === 'despesa' && <SearchSelect small value={c.debt_id} onChange={(v) => setC({ ...c, debt_id: v })} placeholder="Parcela de dívida…" options={debts.filter((d) => d.status === 'ativa').map((d) => ({ value: d.id, label: d.name }))} createLabel="Nova dívida"
+            onCreate={(name) => createDebt(name, reload, setError, (id) => setC({ ...c, debt_id: id }))} />}
         </div>
       ) : <button className="mt-2 flex items-center gap-1 text-xs text-brand-700 underline dark:text-brand-300" onClick={() => setMore(true)}><Link2 className="size-3.5" /> Ligar a um bem, projeto ou dívida</button>}
       {error && <div className="mt-2"><Alert>{error}</Alert></div>}
@@ -504,6 +509,11 @@ export function ReconcileTab() {
   const [lines, setLines] = useState<StatementLine[] | null>(null)
   const [rules, setRules] = useState<Rule[]>([])
   const [importing, setImporting] = useState(false)
+  // Atalho das missões/tour: ?importar=1 abre a importação.
+  const [sp, setSp] = useSearchParams()
+  useEffect(() => {
+    if (sp.get('importar') === '1' && !readOnly) { setImporting(true); const p = new URLSearchParams(sp); p.delete('importar'); setSp(p, { replace: true }) }
+  }, [sp, setSp, readOnly])
   const [msg, setMsg] = useState('')
   const [bulk, setBulk] = useState(false)
   const [receivables, setReceivables] = useState<Receivable[]>([])
