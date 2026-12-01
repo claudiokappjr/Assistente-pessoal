@@ -5,6 +5,17 @@ import { createClient } from 'npm:@supabase/supabase-js@2'
 import { logUsage } from '../_shared/usage.ts'
 
 const MODEL = Deno.env.get('DIET_MODEL') ?? 'claude-sonnet-5-5'
+// Sorteio de 3 receitas: modelo rápido e barato.
+const SURPRISE_MODEL = Deno.env.get('SURPRISE_MODEL') ?? 'claude-haiku-5-5'
+const SURPRISE_TYPES: Record<string, string> = {
+  bolo: 'um bolo caseiro (pode ser de caneca, de liquidificador ou de forma), mais leve que o tradicional',
+  cafe: 'algo para o café da manhã', almoco: 'um almoço', janta: 'uma janta', lanche: 'um lanche da tarde',
+  doce: 'um doce ou sobremesa mais saudável', qualquer: 'qualquer refeição do dia, uma de cada tipo',
+}
+// Temas sorteados no servidor para as sugestões variarem de verdade a cada sorteio.
+const THEMES = ['comida de vó', 'cozinha mineira', 'cozinha nordestina', 'cozinha italiana caseira', 'cozinha árabe', 'cozinha japonesa simples',
+  'cozinha mexicana', 'receitas de uma panela só', 'receitas de airfryer', 'receitas de 15 minutos', 'cozinha do sul do Brasil', 'cozinha baiana',
+  'receitas com o que sobrou na geladeira', 'cozinha mediterrânea', 'receitas de forno', 'cozinha peruana', 'receitas com frutas da estação', 'cozinha portuguesa']
 const cors = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
@@ -98,16 +109,30 @@ Deno.serve(async (req) => {
   const { count: active } = await db.from('subscriptions').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('status', 'active')
   if (!active) return json({ error: 'Sua assinatura não está ativa.' }, 402)
 
-  let mode = 'dia', meal = 'todas'
-  try { const b = await req.json(); mode = b?.mode === 'receitas' ? 'receitas' : 'dia'; meal = MEALS.includes(b?.meal) ? b.meal : 'todas' } catch { /* corpo vazio = cardápio do dia */ }
+  let mode = 'dia', meal = 'todas', tipo = 'qualquer', sentindo = ''
+  try {
+    const b = await req.json()
+    mode = b?.mode === 'receitas' || b?.mode === 'sorteio' ? b.mode : 'dia'
+    meal = MEALS.includes(b?.meal) ? b.meal : 'todas'
+    tipo = SURPRISE_TYPES[b?.tipo] ? b.tipo : 'qualquer'
+    sentindo = String(b?.sentindo ?? '').replace(/\s+/g, ' ').trim().slice(0, 300)
+  } catch { /* corpo vazio = cardápio do dia */ }
   const { data: g } = await db.from('wellness_goals').select('*').eq('owner_id', user.id).maybeSingle()
   const { data: h } = await db.from('health_profile').select('*').eq('owner_id', user.id).maybeSingle()
   if (!Deno.env.get('ANTHROPIC_API_KEY')) return json({ error: 'IA não configurada' }, 503)
 
   // Sugestões de receitas saudáveis para a pessoa escolher e montar a semana.
-  if (mode === 'receitas') {
+  if (mode === 'receitas' || mode === 'sorteio') {
+    const sorteio = mode === 'sorteio'
+    const theme = THEMES[Math.floor(Math.random() * THEMES.length)]
     const ask = [
-      meal === 'todas' ? 'Sugira 8 receitas: 2 de café da manhã (cafe), 2 de lanche da tarde (lanche), 2 de almoço (almoco) e 2 de jantar (jantar).' : `Sugira 6 receitas para a refeição "${meal}".`,
+      sorteio
+        ? [`A pessoa está sem ideia do que fazer. Sorteie 3 receitas DIFERENTES entre si para ${SURPRISE_TYPES[tipo]}.`,
+           sentindo ? `Ela contou como está ou do que tem vontade (use como inspiração; não é pedido médico): "${sentindo}"` : '',
+           `Para variar, inspire-se em: ${theme} (sem forçar, se não combinar).`,
+           'Em "why", escreva uma frase curta e simpática dizendo por que essa receita combina com o pedido.',
+           'Use meal_types coerentes (bolo e doce: lanche e/ou cafe).'].filter(Boolean).join('\n')
+        : meal === 'todas' ? 'Sugira 8 receitas: 2 de café da manhã (cafe), 2 de lanche da tarde (lanche), 2 de almoço (almoco) e 2 de jantar (jantar).' : `Sugira 6 receitas para a refeição "${meal}".`,
       g?.goal_type ? `Objetivo: ${GOAL_LABEL[g.goal_type] ?? 'alimentação saudável'}.` : 'Objetivo: alimentação saudável.',
       g?.kcal_day ? `Meta diária: ${g.kcal_day} kcal (as porções devem caber nessa meta).` : '',
       g?.diet_preferences ? `Preferências: ${g.diet_preferences}` : '',
@@ -117,15 +142,16 @@ Deno.serve(async (req) => {
       method: 'POST',
       headers: { 'x-api-key': Deno.env.get('ANTHROPIC_API_KEY')!, 'anthropic-version': '2026-10-21', 'content-type': 'application/json' },
       body: JSON.stringify({
-        model: MODEL, max_tokens: 8000,
+        model: sorteio ? SURPRISE_MODEL : MODEL, max_tokens: sorteio ? 4000 : 8000,
         system: `Você sugere receitas caseiras brasileiras saudáveis, simples, baratas e gostosas, com ingredientes de supermercado comum.
+Se a pessoa descrever um sentimento difícil, responda só com receitas acolhedoras e simples, sem comentar saúde mental.
 Regras: valores aproximados pela tabela TACO; quantidades em medidas da lista de unidades; modo de preparo curto; respeitar alergias e restrições SEMPRE; levar em conta as predisposições familiares (ex.: menos açúcar se há diabetes na família, menos sal se há pressão alta, mais fibras e gorduras boas se há doença do coração); variar as proteínas; nada de suplementos; sem promessas de cura. São sugestões, não prescrição.`,
         output_config: { format: { type: 'json_schema', schema: RECIPES_SCHEMA } },
         messages: [{ role: 'user', content: ask }],
       }),
     })
     const body = await res.json()
-    await logUsage(db, user.id, 'diet-suggest', MODEL, body?.usage)
+    await logUsage(db, user.id, sorteio ? 'recipe-surprise' : 'diet-suggest', sorteio ? SURPRISE_MODEL : MODEL, body?.usage)
     if (!res.ok) { console.error('diet-suggest receitas', res.status, body?.error?.message); return json({ error: 'Não consegui sugerir agora. Tente de novo.' }, 502) }
     let out
     try { out = JSON.parse(body.content?.find((c: { type: string }) => c.type === 'text')?.text ?? '') } catch { return json({ error: 'Resposta inválida da IA.' }, 502) }
@@ -138,7 +164,7 @@ Regras: valores aproximados pela tabela TACO; quantidades em medidas da lista de
       ingredients: (r.ingredients ?? []).map((i: any) => ({ name: String(i.name), unit: UNITS.includes(i.unit) ? i.unit : 'unid', quantity: i.unit === 'a_gosto' || !(Number(i.quantity) > 0) ? null : Number(i.quantity) })),
       instructions: String(r.instructions ?? ''),
     })).filter((r: { meal_types: string[]; ingredients: unknown[] }) => r.meal_types.length && r.ingredients.length)
-    return json({ recipes })
+    return json({ recipes: sorteio ? recipes.slice(0, 3) : recipes })
   }
 
   if (!g?.kcal_day) return json({ error: 'Defina suas metas primeiro (botão Metas).' }, 400)

@@ -1,5 +1,5 @@
 import {
-  Check, ChefHat, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, ClipboardPaste, Copy, Inbox, Link2, MessageCircle,
+  Dices, Check, ChefHat, ChevronDown, ChevronLeft, ChevronRight, ClipboardList, ClipboardPaste, Copy, Inbox, Link2, MessageCircle,
   Pencil, Plus, Share2, ShoppingCart, Sparkles, Target, Trash2, UtensilsCrossed, X,
 }  from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
@@ -402,6 +402,7 @@ function RecipesTab({ recipes, reload, readOnly }: { recipes: Recipe[]; reload: 
   const [pasting, setPasting] = useState(false)
   const [sharing, setSharing] = useState<Recipe | null>(null)
   const [suggesting, setSuggesting] = useState(false)
+  const [surprise, setSurprise] = useState(false)
   const [error, setError] = useState('')
   const shown = recipes.filter((r) => filter === 'todas' || r.meal_types.includes(filter))
 
@@ -422,7 +423,8 @@ function RecipesTab({ recipes, reload, readOnly }: { recipes: Recipe[]; reload: 
         </div>
         {!readOnly && (
           <div className="flex gap-2">
-            <button className="btn-primary" onClick={() => setSuggesting(true)}><Sparkles className="size-4" /> Sugestões saudáveis</button>
+            <button className="btn-primary" onClick={() => setSurprise(true)}><Dices className="size-4" /> Sem ideia? Sorteia!</button>
+            <button className="btn-outline" onClick={() => setSuggesting(true)}><Sparkles className="size-4" /> Sugestões saudáveis</button>
             <button className="btn-outline" onClick={() => setPasting(true)}><ClipboardPaste className="size-4" /> Colar receita</button>
             <button className="btn-outline" onClick={() => { setDraft(null); setEditing('new') }}><Plus className="size-4" /> Nova</button>
           </div>
@@ -472,6 +474,7 @@ function RecipesTab({ recipes, reload, readOnly }: { recipes: Recipe[]; reload: 
       {pasting && <PasteRecipe onClose={() => setPasting(false)} onParsed={(d) => { setPasting(false); setDraft(d); setEditing('new') }} />}
       {sharing && <ShareRecipe recipe={sharing} onClose={() => setSharing(null)} onChanged={reload} />}
       {suggesting && <SuggestRecipes onClose={() => setSuggesting(false)} onSaved={reload} />}
+      {surprise && <SuggestRecipes surprise onClose={() => setSurprise(false)} onSaved={reload} />}
     </div>
   )
 }

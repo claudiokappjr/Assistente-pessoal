@@ -1,4 +1,4 @@
-import { CalendarPlus, Check, Sparkles, X } from 'lucide-react'
+import { CalendarPlus, Check, Dices, Sparkles, X } from 'lucide-react'
 import { useState } from 'react'
 import { Spinner } from '../../components/ui'
 import { callFunction, errorMessage, supabase } from '../../lib/supabase'
@@ -13,6 +13,10 @@ interface Suggestion {
 const PERIODS: { key: MealType | 'todas'; label: string }[] = [
   { key: 'todas', label: 'Dia todo' }, { key: 'cafe', label: 'Manhã' }, { key: 'almoco', label: 'Almoço' },
   { key: 'lanche', label: 'Tarde' }, { key: 'jantar', label: 'Noite' },
+]
+const TIPOS: { key: string; label: string }[] = [
+  { key: 'bolo', label: '🎂 Bolo' }, { key: 'cafe', label: '☕ Café' }, { key: 'almoco', label: '🍛 Almoço' },
+  { key: 'lanche', label: '🥪 Lanche' }, { key: 'janta', label: '🍲 Janta' }, { key: 'doce', label: '🍓 Docinho' }, { key: 'qualquer', label: '🎲 Tanto faz' },
 ]
 const DAYS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']
 const addDays = (iso: string, n: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
@@ -30,7 +34,9 @@ async function saveRecipe(s: Suggestion): Promise<string> {
 }
 
 /** Sugestões de receitas saudáveis (com base na anamnese e nas metas): escolher, salvar e distribuir na semana. */
-export function SuggestRecipes({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+export function SuggestRecipes({ onClose, onSaved, surprise = false }: { onClose: () => void; onSaved: () => void; surprise?: boolean }) {
+  const [tipo, setTipo] = useState('qualquer')
+  const [sentindo, setSentindo] = useState('')
   const [period, setPeriod] = useState<MealType | 'todas'>('todas')
   const [list, setList] = useState<Suggestion[] | null>(null)
   const [picked, setPicked] = useState<number[]>([])
@@ -43,7 +49,8 @@ export function SuggestRecipes({ onClose, onSaved }: { onClose: () => void; onSa
 
   async function suggest() {
     setBusy(true); setErr(''); setDone(''); setPicked([])
-    const { data, error } = await callFunction('diet-suggest', { mode: 'receitas', meal: period })
+    if (surprise) setList(null)
+    const { data, error } = await callFunction('diet-suggest', surprise ? { mode: 'sorteio', tipo, sentindo } : { mode: 'receitas', meal: period })
     setBusy(false)
     if (error) return setErr(error)
     setList(((data as { recipes?: Suggestion[] })?.recipes ?? []))
@@ -84,16 +91,38 @@ export function SuggestRecipes({ onClose, onSaved }: { onClose: () => void; onSa
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-2 sm:items-center" onClick={onClose}>
       <div className="card max-h-[92dvh] w-full max-w-2xl overflow-y-auto !p-4" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-2 flex items-center gap-2"><Sparkles className="size-5 text-brand-600" /><h2 className="flex-1 text-lg font-bold">Receitas saudáveis para você</h2>
+        <div className="mb-2 flex items-center gap-2">{surprise ? <Dices className="size-5 text-brand-600" /> : <Sparkles className="size-5 text-brand-600" />}<h2 className="flex-1 text-lg font-bold">{surprise ? 'Tá sem ideia? Te ajudo!' : 'Receitas saudáveis para você'}</h2>
           <button className="btn-ghost !p-1.5" onClick={onClose} aria-label="Fechar"><X className="size-5" /></button></div>
+        {surprise ? (
+          <div className="mb-3 space-y-3">
+            <div>
+              <p className="mb-1.5 text-sm font-medium">O que você quer fazer?</p>
+              <div className="flex flex-wrap gap-1.5">
+                {TIPOS.map((t) => <button key={t.key} onClick={() => setTipo(t.key)} className={`badge border-2 !px-3 !py-1.5 text-sm ${tipo === t.key ? 'border-brand-500 bg-brand-100 text-brand-800' : 'border-stone-300 text-stone-600'}`}>{t.label}</button>)}
+              </div>
+            </div>
+            <div>
+              <label className="mb-1.5 block text-sm font-medium" htmlFor="sentindo">Ou me conta como você está, ou do que tem vontade <span className="font-normal text-stone-500">(opcional)</span></label>
+              <textarea id="sentindo" className="input min-h-[64px]" maxLength={300} value={sentindo} onChange={(e) => setSentindo(e.target.value)}
+                placeholder="Ex.: tô cansada e quero algo quentinho; tô com vontade de chocolate; tenho frango e abobrinha na geladeira" />
+            </div>
+            <button className="btn-primary w-full !py-3 text-base" disabled={busy} onClick={() => void suggest()}>
+              <Dices className={`size-5 ${busy ? 'animate-spin' : ''}`} /> {busy ? 'Sorteando…' : list ? 'Sortear de novo' : 'Sortear 3 receitas'}
+            </button>
+            <p className="text-xs text-stone-500">As receitas respeitam suas alergias, restrições e metas. Toque numa receita para ver ingredientes e preparo; marque as que quiser guardar.</p>
+          </div>
+        ) : (
+        <>
         <p className="mb-3 text-sm text-stone-500">Sugestões feitas com base nas suas metas e na sua anamnese (alergias, restrições e doenças na família). Escolha as que gostar.</p>
         <div className="mb-3 flex flex-wrap gap-1">
           {PERIODS.map((p) => <button key={p.key} onClick={() => setPeriod(p.key)} className={`badge border !px-3 !py-1.5 ${period === p.key ? 'border-brand-500 bg-brand-100 text-brand-800' : 'border-stone-300 text-stone-600'}`}>{p.label}</button>)}
           <button className="btn-primary ml-auto !py-1.5 text-sm" disabled={busy} onClick={() => void suggest()}>{busy && !list ? <Spinner /> : <Sparkles className="size-4" />} {list ? 'Sugerir outras' : 'Sugerir'}</button>
         </div>
+        </>
+        )}
         {err && <p className="mb-2 text-sm text-rose-600">{err}</p>}
         {done && <p className="mb-2 text-sm text-emerald-700">{done}</p>}
-        {busy && !list && <p className="text-sm text-stone-500">Pensando em receitas para você… (leva uns 20 segundos)</p>}
+        {busy && !list && <p className="text-sm text-stone-500">{surprise ? 'Mexendo as panelas… (uns 10 segundos)' : 'Pensando em receitas para você… (leva uns 20 segundos)'}</p>}
         {list && list.length === 0 && <p className="text-sm text-stone-500">Não veio nenhuma sugestão. Tente de novo.</p>}
         <div className="space-y-2">
           {list?.map((s, i) => {
