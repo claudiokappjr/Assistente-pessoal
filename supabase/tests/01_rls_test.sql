@@ -1195,4 +1195,17 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
 select test.ok((select title like 'Cancelada:%' and done from public.agenda_events where pro_appointment_id = '00000000-0000-0000-0000-0000000000e2'), 'Consulta do profissional aparece (e cancela) na agenda do cliente');
 rollback;
 
+-- WhatsApp: o que a Meta cobrou fica registrado; só admin vê o resumo.
+insert into public.whatsapp_outbound_log (kind, wamid) values ('reaction', 'wamid.TESTE1');
+select public.whatsapp_log_pricing('wamid.TESTE1', false, 'service', 'free_customer_service');
+select test.ok((select billable = false from public.whatsapp_outbound_log where wamid = 'wamid.TESTE1'), 'Status da Meta marca se a reação foi cobrada');
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select test.fails($$select public.whatsapp_log_pricing('wamid.TESTE1', true, 'x', 'y')$$, 'Usuário comum não altera o registro de cobrança');
+select test.fails($$select public.admin_whatsapp_usage()$$, 'Usuário comum não vê o resumo do WhatsApp');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select test.ok((select (public.admin_whatsapp_usage() -> 'meta' -> 'reaction' ->> 'gratis')::int >= 1), 'Admin vê quantas reações a Meta não cobrou');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

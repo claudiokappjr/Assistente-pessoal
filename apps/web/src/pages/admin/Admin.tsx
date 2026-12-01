@@ -315,7 +315,8 @@ export function AdminCatalogPage() {
 
 /** Mensagens enviadas pelo WhatsApp no mês: a Meta dá 1.000 de atendimento grátis por número. */
 function WhatsappUsage() {
-  const [u, setU] = useState<{ reaction: number; text: number; template: number; total: number } | null>(null)
+  type MetaInfo = { cobradas: number; gratis: number; sem_info: number; tipos: string[] }
+  const [u, setU] = useState<{ reaction: number; text: number; template: number; total: number; meta?: Record<string, MetaInfo> } | null>(null)
   useEffect(() => { void supabase.rpc('admin_whatsapp_usage').then(({ data }) => setU(data as typeof u)) }, [])
   if (!u) return null
   const FREE = 1000
@@ -329,6 +330,17 @@ function WhatsappUsage() {
         <div><div className="text-xs text-stone-500">Reações ✅/📥</div><b className="tabular-nums">{u.reaction}</b></div>
         <div><div className="text-xs text-stone-500">Textos e botões</div><b className="tabular-nums">{u.text}</b></div>
         <div><div className="text-xs text-stone-500">Avisos (modelos)</div><b className="tabular-nums">{u.template}</b></div>
+      </div>
+      <div className="mt-3 rounded-xl bg-stone-100 p-2 text-xs dark:bg-stone-800">
+        <div className="mb-1 font-semibold">O que a Meta informou que cobrou (dado oficial, vem em cada envio)</div>
+        {(['reaction', 'text', 'interactive', 'template'] as const).map((k) => {
+          const m = u.meta?.[k]
+          if (!m) return null
+          const label = { reaction: 'Reações', text: 'Textos', interactive: 'Botões', template: 'Avisos' }[k]
+          return <div key={k} className="tabular-nums">{label}: <b className="text-rose-700 dark:text-rose-300">{m.cobradas} cobradas</b> · <b className="text-emerald-700 dark:text-emerald-300">{m.gratis} grátis</b>{m.sem_info > 0 && <> · {m.sem_info} sem informação</>}{m.tipos.length > 0 && <span className="text-stone-500"> ({m.tipos.join(', ')})</span>}</div>
+        })}
+        {!u.meta || Object.keys(u.meta).length === 0 ? <div className="text-stone-500">Ainda sem envios neste mês.</div> : null}
+        <div className="mt-1 text-stone-500">Envios antigos (antes de 01/12) aparecem como "sem informação". Enquanto o número estiver dentro das 1.000 grátis, a Meta marca como grátis mesmo o que seria cobrado: a resposta definitiva vem quando passar de 1.000 no mês.</div>
       </div>
       {warn && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">Perto do limite grátis. Confira no WhatsApp Manager (Faturamento) se as reações estão sendo cobradas.</p>}
     </div>

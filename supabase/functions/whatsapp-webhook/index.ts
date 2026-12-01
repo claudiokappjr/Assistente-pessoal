@@ -49,7 +49,9 @@ async function send(to: string, payload: Record<string, unknown>) {
       console.log('whatsapp send ok', dest.slice(0, 6) + '…')
       // Contador de custo: só o tipo da mensagem (sem conteúdo nem número da pessoa).
       const t = String(payload.type ?? 'outro')
-      await db.from('whatsapp_outbound_log').insert({ kind: ['text', 'reaction', 'interactive', 'template'].includes(t) ? t : 'outro', phone_number_id: replyFrom.getStore() ?? null })
+      let wamid: string | null = null
+      try { wamid = (JSON.parse(body) as { messages?: { id?: string }[] }).messages?.[0]?.id ?? null } catch { /* resposta sem id */ }
+      await db.from('whatsapp_outbound_log').insert({ kind: ['text', 'reaction', 'interactive', 'template'].includes(t) ? t : 'outro', phone_number_id: replyFrom.getStore() ?? null, wamid })
         .then(({ error }) => { if (error) console.error('contador', error.message) })
       return
     }
@@ -212,7 +214,7 @@ Deno.serve(async (req) => {
     return new Response('Invalid signature', { status: 401 })
   }
 
-  type Status = { status: string; errors?: { code: number; title?: string; message?: string; error_data?: { details?: string } }[] }
+  type Status = { id?: string; status: string; pricing?: { billable?: boolean; category?: string; type?: string }; errors?: { code: number; title?: string; message?: string; error_data?: { details?: string } }[] }
   let payload: { entry?: { changes?: { value?: { messages?: WaMessage[]; statuses?: Status[]; metadata?: { phone_number_id?: string } } }[] }[] }
   try { payload = JSON.parse(raw) } catch { return new Response('Bad request', { status: 400 }) }
   const values = (payload.entry ?? []).flatMap((e) => e.changes ?? []).map((c) => c.value ?? {})
@@ -220,6 +222,11 @@ Deno.serve(async (req) => {
   // Entrega que falhou depois de aceita pela Meta: registra o motivo (sem conteúdo da mensagem).
   for (const st of values.flatMap((v) => v.statuses ?? [])) {
     if (st.status === 'failed') console.error('whatsapp entrega falhou', JSON.stringify(st.errors ?? []).slice(0, 400))
+    // A Meta diz no status se a mensagem foi cobrada: é assim que sabemos o custo real (inclusive das reações).
+    if (st.id && st.pricing && typeof st.pricing.billable === 'boolean') {
+      const { error } = await db.rpc('whatsapp_log_pricing', { _wamid: st.id, _billable: st.pricing.billable, _category: st.pricing.category ?? null, _type: st.pricing.type ?? null })
+      if (error) console.error('pricing', error.message)
+    }
   }
 
   // Responde rápido para a Meta e processa em segundo plano.
