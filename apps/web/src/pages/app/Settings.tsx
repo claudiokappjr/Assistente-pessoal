@@ -3,6 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '../../auth/AuthProvider'
 import { Alert, EmptyState, PageHeader, Spinner } from '../../components/ui'
 import { MySubscriptionCard } from '../../components/MyPlan'
+import { InstallButton } from '../../components/InstallApp'
 import { formatDateTime, formatPhone, toE164 } from '../../lib/format'
 import { errorMessage, supabase } from '../../lib/supabase'
 import type { AuditLog, WhatsappIdentity } from '../../lib/types'
@@ -18,6 +19,7 @@ export function SettingsPage() {
   return (
     <div className="space-y-8">
       <PageHeader title="Configurações" subtitle="Seu perfil, canais e privacidade." />
+      <InstallButton className="btn-primary w-full !py-3 lg:hidden" />
       <ProfileSection />
       <MySubscriptionCard />
       <PasswordSection />

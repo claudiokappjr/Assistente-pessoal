@@ -6,6 +6,7 @@ import { LEGAL_VERSION } from './legalText'
 import { money } from '../../modules/config'
 import type { Specialty } from '../../lib/types'
 import { Alert, Logo, Spinner } from '../../components/ui'
+import { InstallButton } from '../../components/InstallApp'
 import { errorMessage, supabase } from '../../lib/supabase'
 
 function AuthShell({ title, subtitle, children, footer }: { title: string; subtitle?: string; children: ReactNode; footer?: ReactNode }) {
@@ -26,6 +27,7 @@ function AuthShell({ title, subtitle, children, footer }: { title: string; subti
           {subtitle && <p className="mt-1 text-sm text-stone-500">{subtitle}</p>}
           <div className="mt-6">{children}</div>
           {footer && <div className="mt-6 text-center text-sm text-stone-500">{footer}</div>}
+          <div className="mt-6 lg:hidden"><InstallButton className="btn-ghost w-full text-sm" /></div>
         </div>
       </div>
     </div>

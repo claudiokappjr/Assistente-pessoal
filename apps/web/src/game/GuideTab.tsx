@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { supabase } from '../lib/supabase'
+import { isInstalled } from '../lib/install'
 import { useGame } from './GameProvider'
 import { Tour, type TourStep } from './Tour'
 
@@ -13,6 +14,8 @@ interface Step {
   to?: string
   label?: string
   check?: { table: string; col?: string; eq?: [string, string]; not?: [string, string] }
+  /** Conferido no próprio aparelho (ex.: app instalado). */
+  local?: 'installed'
 }
 interface TabGuide { title: string; emoji?: string; lesson: TourStep[]; steps?: Step[] }
 interface Guide { key: string; title: string; emoji: string; lesson: TourStep[]; steps: Step[]; tabs?: Record<string, TabGuide> }
@@ -22,10 +25,12 @@ const own = (table: string, eq?: [string, string]): Step['check'] => ({ table, e
 const GUIDES: { prefix: string; end?: boolean; guide: Guide }[] = [
   { prefix: '/app', end: true, guide: { key: 'inicio', title: 'Começando', emoji: '👋', lesson: [
     { emoji: '👋', title: 'Bem-vindo!', body: 'Este é o seu assistente pessoal. Você manda mensagens pelo WhatsApp (ou pelo app) e ele organiza tudo nos módulos: agenda, finanças, saúde, nutrição, treinos e mais.' },
+    { emoji: '📲', title: 'Instale o app no celular', body: 'Ele fica na tela inicial como qualquer aplicativo: abre com um toque e em tela cheia. No Android é um botão; no iPhone, pelo Safari: Compartilhar → Adicionar à Tela de Início.', action: { label: 'Instalar agora', run: () => { window.location.assign('/app?instalar=1') } } },
     { emoji: '📱', title: 'Ligue o WhatsApp', body: 'Em Configurações, conecte seu número. Depois é só mandar "gastei 50 no mercado" ou "dentista amanhã às 15h".' },
     { emoji: '📥', title: 'Caixa de entrada', body: 'Quando o assistente tiver dúvida, o registro fica na Caixa de entrada esperando você confirmar.' },
     { emoji: '🗺️', title: 'Passo a passo em todo menu', body: 'Em cada tela tem a aba "Passo a passo" no canto. Ela mostra o que falta fazer e repete esta explicação quando quiser.' },
   ], steps: [
+    { emoji: '📲', title: 'Instalar o app no celular', to: '/app?instalar=1', label: 'Instalar', local: 'installed' },
     { emoji: '📱', title: 'Conectar o WhatsApp', to: '/app/configuracoes', label: 'Conectar', check: { table: 'whatsapp_identities', col: 'user_id', not: ['verified_at', 'null'] } },
     { emoji: '💬', title: 'Mandar o primeiro registro ao assistente', to: '/app/assistente', label: 'Mandar', check: own('assistant_drafts') },
   ] } },
@@ -220,6 +225,7 @@ export function GuideTab() {
   const load = useCallback(async () => {
     if (!guide || !uid) return
     const res = await Promise.all(guide.steps.map(async (s) => {
+      if (s.local === 'installed') return isInstalled()
       if (!s.check) return false
       let q = supabase.from(s.check.table).select('*', { count: 'exact', head: true }).eq(s.check.col ?? 'owner_id', uid)
       if (s.check.eq) q = q.eq(s.check.eq[0], s.check.eq[1])

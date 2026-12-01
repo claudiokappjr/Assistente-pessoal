@@ -8,6 +8,7 @@ import { GameChip, GameProvider } from '../game/GameProvider'
 import { GuideTab } from '../game/GuideTab'
 import { PlanBanner } from './MyPlan'
 import { QuickRegister } from './QuickRegister'
+import { InstallPrompt } from './InstallApp'
 import { BasicsPrompt } from '../modules/wellness/HealthProfile'
 import { DailyPhrase } from '../modules/mystic/MysticPage'
 import { useEffect, useState } from 'react'
@@ -195,6 +196,7 @@ export function AppLayout({ area }: { area: Area }) {
           {area === 'app' && accountLoaded && hasActiveSubscription && <PlanBanner />}
           {area === 'app' && accountLoaded && hasActiveSubscription && <DailyPhrase withMystic={enabled.has('mistico')} />}
           {area === 'app' && accountLoaded && hasActiveSubscription && <BasicsPrompt />}
+          {accountLoaded && <InstallPrompt />}
           {area === 'app' && accountLoaded && !hasActiveSubscription && !OPEN_WITHOUT_PLAN.includes(location.pathname)
             ? <PendingSubscription subscriptions={subscriptions} />
             : <Outlet />}
