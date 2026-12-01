@@ -102,7 +102,7 @@ export function GameChip() {
   const { status, level } = g
   return (
     <Link to="/app/conquistas" className="flex items-center gap-1" title="Suas conquistas">
-      <span className={`sticker ${status.active_today ? 'bg-coral text-white' : 'bg-white text-stone-500'}`}><Flame className="size-3.5" />{status.streak}</span>
+      <span className={`sticker ${status.active_today ? 'bg-coral text-ink' : 'bg-white text-stone-500'}`}><Flame className="size-3.5" />{status.streak}</span>
       <span className="sticker bg-sun text-ink"><Star className="size-3.5" />Nv {level}</span>
     </Link>
   )

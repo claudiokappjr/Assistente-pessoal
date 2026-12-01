@@ -202,7 +202,7 @@ export function GuideTab() {
             {total > 0 && (
               <div className="mb-3">
                 <div className="mb-1 flex justify-between text-xs font-bold"><span>Seu progresso</span><span>{done ? `${ok}/${total}` : '…'}</span></div>
-                <div className="h-3 overflow-hidden rounded-full border-2 border-ink bg-white"><div className="h-full bg-brand-500 transition-all" style={{ width: `${total ? (ok / total) * 100 : 0}%` }} /></div>
+                <div className="h-3 overflow-hidden rounded-full border-2 border-ink bg-white"><div className="h-full bg-asaas-500 transition-all" style={{ width: `${total ? (ok / total) * 100 : 0}%` }} /></div>
               </div>
             )}
             <ul className="flex-1 space-y-1.5 overflow-y-auto">

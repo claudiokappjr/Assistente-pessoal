@@ -6,33 +6,41 @@
   --font-sans: "Nunito", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-display: "Fredoka", "Nunito", ui-rounded, system-ui, sans-serif;
 
-  /* Paleta "adesivo": roxo-uva + amarelo-sol, verde-limão, coral e céu. Contorno em tinta escura. */
-  --color-brand-50: #f4f0ff;
-  --color-brand-100: #e7ddff;
-  --color-brand-200: #cfbdff;
-  --color-brand-300: #b096ff;
-  --color-brand-400: #9170ff;
-  --color-brand-500: #7650f5;
-  --color-brand-600: #643be3;
-  --color-brand-700: #522bc4;
-  --color-brand-800: #3e1f99;
-  --color-brand-900: #2a1569;
-  --color-ink: #1d1442;
-  --color-sun: #ffc93c;
-  --color-lime: #a3e635;
-  --color-coral: #ff7a59;
-  --color-sky: #4cc9f0;
-  --color-bubble: #ff8fc7;
-  --color-sand-100: #fff8ec;
-  --color-sand-200: #ffefcf;
-  --color-sand-300: #ffe1a6;
+  /* Paleta "adesivo" em tons pastel. Cores fortes só onde importa:
+     roxo (estilo Nubank) para ações principais e azul (estilo Asaas) para progresso e destaques. */
+  --color-brand-50: #f8f1fe;
+  --color-brand-100: #efdffc;
+  --color-brand-200: #dfc0f8;
+  --color-brand-300: #c793f1;
+  --color-brand-400: #a95ce6;
+  --color-brand-500: #8a14d9;
+  --color-brand-600: #7a0cc4;
+  --color-brand-700: #6309a1;
+  --color-brand-800: #4c0a7c;
+  --color-brand-900: #330757;
+  --color-asaas-50: #eef3ff;
+  --color-asaas-100: #dbe6ff;
+  --color-asaas-200: #b8ccff;
+  --color-asaas-500: #1f55ff;
+  --color-asaas-600: #0d3fe0;
+  --color-asaas-700: #0a31b0;
+  --color-ink: #2e2552;
+  --color-sun: #ffe6a1;
+  --color-lime: #c6efb2;
+  --color-coral: #ffc8b6;
+  --color-sky: #c3e4ff;
+  --color-bubble: #ffd2ea;
+  --color-mint: #c8f1e4;
+  --color-sand-100: #fbf8ff;
+  --color-sand-200: #f3ecff;
+  --color-sand-300: #e7dbff;
 }
 
 @layer base {
   html { -webkit-tap-highlight-color: transparent; }
   body {
     @apply bg-sand-100 text-stone-800 antialiased dark:bg-[#151129] dark:text-stone-200;
-    background-image: radial-gradient(rgba(29, 20, 66, 0.07) 1.2px, transparent 1.2px);
+    background-image: radial-gradient(rgba(138, 20, 217, 0.07) 1.2px, transparent 1.2px);
     background-size: 18px 18px;
   }
   .dark body { background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1.2px, transparent 1.2px); }
@@ -41,7 +49,7 @@
 
 /* Cartões e botões em estilo "adesivo": contorno grosso e sombra deslocada. */
 @utility card {
-  @apply rounded-3xl border-[2.5px] border-ink bg-white p-5 shadow-[4px_4px_0_0_var(--color-ink)] dark:border-stone-600 dark:bg-[#211a3d] dark:shadow-[4px_4px_0_0_#000];
+  @apply rounded-3xl border-[2px] border-ink/80 bg-white p-5 shadow-[4px_4px_0_0_var(--color-brand-200)] dark:border-stone-600 dark:bg-[#211a3d] dark:shadow-[4px_4px_0_0_#000];
 }
 @utility btn {
   @apply inline-flex items-center justify-center gap-2 rounded-2xl px-4 py-2.5 text-sm font-bold transition disabled:cursor-not-allowed disabled:opacity-50;

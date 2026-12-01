@@ -3,8 +3,8 @@
   "short_name": "Assistente",
   "start_url": "/app",
   "display": "standalone",
-  "background_color": "#fff8ec",
-  "theme_color": "#7650f5",
+  "background_color": "#fbf8ff",
+  "theme_color": "#8a14d9",
   "lang": "pt-BR",
   "icons": [
     { "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }

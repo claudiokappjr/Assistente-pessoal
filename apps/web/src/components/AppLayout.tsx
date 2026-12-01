@@ -67,7 +67,7 @@ const AREA_LABEL: Record<Area, string> = { app: 'Pessoal', pro: 'Profissional', 
 function linkClass(isActive: boolean) {
   return `flex items-center gap-3 rounded-2xl px-3 py-2 text-sm font-bold transition ${
     isActive
-      ? 'border-2 border-ink bg-sun text-ink shadow-[2px_2px_0_0_var(--color-ink)] dark:border-black'
+      ? 'border-2 border-brand-500 bg-brand-100 text-brand-800 shadow-[2px_2px_0_0_var(--color-brand-300)] dark:border-brand-400 dark:bg-brand-900/40 dark:text-brand-100'
       : 'border-2 border-transparent text-stone-600 hover:bg-brand-50 dark:text-stone-400 dark:hover:bg-white/10'
   }`
 }

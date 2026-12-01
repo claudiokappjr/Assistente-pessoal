@@ -17,7 +17,7 @@ export function AchievementsPage() {
         <div className="card bg-sun/40">
           <div className="text-sm font-bold">Nível</div>
           <div className="font-display text-5xl font-bold text-ink">{lvl} <span className="text-2xl">⭐</span></div>
-          <div className="mt-2 h-4 overflow-hidden rounded-full border-2 border-ink bg-white"><div className="h-full bg-brand-500" style={{ width: `${pct}%` }} /></div>
+          <div className="mt-2 h-4 overflow-hidden rounded-full border-2 border-ink bg-white"><div className="h-full bg-asaas-500" style={{ width: `${pct}%` }} /></div>
           <div className="mt-1 text-xs font-semibold">{status.xp} XP · faltam {to - status.xp} para o nível {lvl + 1}</div>
         </div>
         <div className="card bg-coral/25">

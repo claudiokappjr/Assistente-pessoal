@@ -96,7 +96,7 @@ export function FinanceJourney({ go }: { go: Go }) {
           <span className="text-3xl">🗺️</span>
           <span className="min-w-0 flex-1">
             <span className="block font-display text-lg font-bold text-ink dark:text-white">Sua jornada financeira</span>
-            <span className="mt-1 block h-3 overflow-hidden rounded-full border-2 border-ink bg-white dark:border-black"><span className="block h-full bg-brand-500 transition-all" style={{ width: `${pct}%` }} /></span>
+            <span className="mt-1 block h-3 overflow-hidden rounded-full border-2 border-ink bg-white dark:border-black"><span className="block h-full bg-asaas-500 transition-all" style={{ width: `${pct}%` }} /></span>
           </span>
           <span className="sticker bg-white text-ink">{done}/{missions.length}</span>
           {open ? <ChevronUp className="size-5" /> : <ChevronDown className="size-5" />}
