@@ -5,6 +5,7 @@ import { MODULE_ICONS } from '../../components/AppLayout'
 import { Logo, ThemeToggle } from '../../components/ui'
 import { supabase } from '../../lib/supabase'
 import type { Module, ProfessionalProfile } from '../../lib/types'
+import { LEGAL_VERSION, PRIVACY, TERMS } from './legalText'
 
 export function PublicHeader() {
   return (
@@ -121,14 +122,25 @@ export function ProfessionalsCatalogPage() {
 }
 
 export function LegalPage({ kind }: { kind: 'privacidade' | 'termos' }) {
+  const sections = kind === 'privacidade' ? PRIVACY : TERMS
   return (
     <div>
       <PublicHeader />
       <article className="mx-auto max-w-3xl px-5 py-10">
         <h1 className="font-display text-3xl font-semibold">{kind === 'privacidade' ? 'Política de privacidade' : 'Termos de uso'}</h1>
-        <div className="mt-6 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-          Documento em elaboração. O texto definitivo será redigido com apoio jurídico (LGPD, dados sensíveis de saúde) antes do lançamento comercial.
+        <p className="mt-1 text-sm text-stone-500">{LEGAL_VERSION}</p>
+        <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+          Rascunho em revisão jurídica. O texto definitivo será publicado antes do lançamento comercial.
         </div>
+        <ol className="mt-6 space-y-6">
+          {sections.map((s, i) => (
+            <li key={s.title}>
+              <h2 className="text-lg font-bold">{i + 1}. {s.title}</h2>
+              {s.body.map((p, k) => <p key={k} className="mt-2 text-sm leading-relaxed text-stone-700 dark:text-stone-300">{p}</p>)}
+            </li>
+          ))}
+        </ol>
+        <p className="mt-8 text-sm"><Link to={kind === 'privacidade' ? '/termos' : '/privacidade'} className="underline">{kind === 'privacidade' ? 'Ler os termos de uso' : 'Ler a política de privacidade'}</Link></p>
       </article>
     </div>
   )

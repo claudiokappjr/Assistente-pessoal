@@ -2,6 +2,7 @@ import { Briefcase, Eye, EyeOff, MailCheck, User } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ProPlanPicker, usePlansAndModules } from '../../components/plans'
+import { LEGAL_VERSION } from './legalText'
 import { money } from '../../modules/config'
 import type { Specialty } from '../../lib/types'
 import { Alert, Logo, Spinner } from '../../components/ui'
@@ -126,6 +127,7 @@ export function SignupPage() {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [accepted, setAccepted] = useState(false)
+  const [healthOk, setHealthOk] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [sent, setSent] = useState(false)
@@ -134,10 +136,11 @@ export function SignupPage() {
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!accepted) return setError('É preciso aceitar os termos e a política de privacidade.')
+    if (!healthOk) return setError('É preciso autorizar o tratamento dos dados de saúde para usar os módulos de saúde.')
     if (accountType === 'professional' && proModules.length === 0) return setError('Escolha pelo menos um módulo para gerenciar.')
     if (accountType === 'professional' && specialtyKeys.length === 0) return setError('Escolha pelo menos uma especialidade.')
     setBusy(true); setError('')
-    const meta: Record<string, unknown> = { full_name: name.trim(), plan_key: accountType === 'professional' ? planKey : (individual?.key ?? 'individual'), billing_cycle: cycle }
+    const meta: Record<string, unknown> = { full_name: name.trim(), plan_key: accountType === 'professional' ? planKey : (individual?.key ?? 'individual'), billing_cycle: cycle, terms_version: LEGAL_VERSION, terms_accepted_at: new Date().toISOString(), health_consent_at: new Date().toISOString() }
     if (accountType === 'professional') Object.assign(meta, { pro_modules: proModules, public_name: publicName.trim() || name.trim(), council: council.trim(), registration: registration.trim(), specialties: specialtyKeys })
     const { data, error } = await supabase.auth.signUp({
       email: email.trim().toLowerCase(), password,
@@ -236,6 +239,11 @@ export function SignupPage() {
           <input type="checkbox" className="mt-0.5 size-4 accent-brand-700" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
           <span>Li e aceito os <Link to="/termos" className="underline">termos de uso</Link> e a <Link to="/privacidade" className="underline">política de privacidade</Link>.</span>
         </label>
+        <label className="flex items-start gap-2.5 text-sm text-stone-600 dark:text-stone-400">
+          <input type="checkbox" className="mt-0.5 size-4 accent-brand-700" checked={healthOk} onChange={(e) => setHealthOk(e.target.checked)} />
+          <span>Autorizo o tratamento dos meus dados de saúde (exames, alimentação, exercícios, ciclo, emoções e anamnese) para o funcionamento do aplicativo, como explicado na política de privacidade. Posso retirar essa autorização quando quiser.</span>
+        </label>
+        <p className="text-xs text-stone-500">O aplicativo é uma ferramenta de organização: não substitui médico, nutricionista, psicólogo, contador ou consultor financeiro, e a IA pode errar.</p>
         <button className="btn-primary w-full" disabled={busy}>{busy && <Spinner />} Criar conta</button>
       </form>
     </AuthShell>
