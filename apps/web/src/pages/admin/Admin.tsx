@@ -340,7 +340,7 @@ function WhatsappUsage() {
           return <div key={k} className="tabular-nums">{label}: <b className="text-rose-700 dark:text-rose-300">{m.cobradas} cobradas</b> · <b className="text-emerald-700 dark:text-emerald-300">{m.gratis} grátis</b>{m.sem_info > 0 && <> · {m.sem_info} sem informação</>}{m.tipos.length > 0 && <span className="text-stone-500"> ({m.tipos.join(', ')})</span>}</div>
         })}
         {!u.meta || Object.keys(u.meta).length === 0 ? <div className="text-stone-500">Ainda sem envios neste mês.</div> : null}
-        <div className="mt-1 text-stone-500">Envios antigos (antes de 01/12) aparecem como "sem informação". Enquanto o número estiver dentro das 1.000 grátis, a Meta marca como grátis mesmo o que seria cobrado: a resposta definitiva vem quando passar de 1.000 no mês.</div>
+        <div className="mt-1 text-stone-500">Envios antigos (antes de 01/12) aparecem como "sem informação". Dentro das 1.000 grátis do mês, a Meta pode marcar tudo como grátis: a resposta definitiva vem quando o número passar de 1.000 no mês (ou pelo tipo informado entre parênteses).</div>
       </div>
       {warn && <p className="mt-2 text-xs text-amber-700 dark:text-amber-300">Perto do limite grátis. Confira no WhatsApp Manager (Faturamento) se as reações estão sendo cobradas.</p>}
     </div>
