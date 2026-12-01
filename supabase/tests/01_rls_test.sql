@@ -1294,4 +1294,28 @@ select test.ok((select count(*) from public.admin_suggestions()) = 1, 'Admin vê
 select test.ok(public.admin_cost_extras() ? 'conteudo', 'Admin vê os custos extras de IA');
 rollback;
 
+
+-- Admin liga/desliga módulos por usuário e o que o profissional atende
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000e1';
+select test.fails($$select public.admin_set_user_module('00000000-0000-0000-0000-0000000000e1', 'financas', 'bloqueado')$$, 'Usuário não muda os próprios módulos');
+select test.fails($$select * from public.admin_user_modules('00000000-0000-0000-0000-0000000000e1')$$, 'Usuário não vê a tela de módulos do admin');
+select test.fails($$insert into public.user_module_overrides (user_id, module_key, enabled) values ('00000000-0000-0000-0000-0000000000e1', 'financas', true)$$, 'Ninguém grava direto na tabela de escolhas do admin');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select public.admin_set_user_module('00000000-0000-0000-0000-0000000000e1', 'financas', 'bloqueado');
+select test.ok(not (select enabled from public.user_modules where user_id = '00000000-0000-0000-0000-0000000000e1' and module_key = 'financas'), 'Admin bloqueia um módulo do plano');
+select public.admin_set_subscription('00000000-0000-0000-0000-0000000000e1', 'individual', 'active', '{}', null, 'Cortesia');
+select test.ok(not (select enabled from public.user_modules where user_id = '00000000-0000-0000-0000-0000000000e1' and module_key = 'financas'), 'Bloqueio do admin continua quando o plano é salvo de novo');
+select public.admin_set_user_module('00000000-0000-0000-0000-0000000000e1', 'financas', 'plano');
+select test.ok((select enabled from public.user_modules where user_id = '00000000-0000-0000-0000-0000000000e1' and module_key = 'financas'), 'Voltar para "segue o plano" libera de novo');
+select public.admin_set_user_module('00000000-0000-0000-0000-0000000000f1', 'financas', 'liberado');
+select test.ok((select enabled from public.user_modules where user_id = '00000000-0000-0000-0000-0000000000f1' and module_key = 'financas'), 'Admin libera módulo fora do plano');
+select test.ok((select override from public.admin_user_modules('00000000-0000-0000-0000-0000000000f1') where module_key = 'financas'), 'Tela do admin mostra a escolha feita');
+select public.admin_set_pro_module('00000000-0000-0000-0000-0000000000f1', 'exercicios', true);
+select public.admin_set_pro_module('00000000-0000-0000-0000-0000000000f1', 'nutricao', false);
+select test.ok((select pro_modules from public.subscriptions s join public.plans p on p.id = s.plan_id where s.user_id = '00000000-0000-0000-0000-0000000000f1' and p.audience = 'professional') = '{exercicios}', 'Admin define o que o profissional atende');
+select test.fails($$select public.admin_set_pro_module('00000000-0000-0000-0000-0000000000e1', 'nutricao', true)$$, 'Sem plano profissional não define atendimento');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

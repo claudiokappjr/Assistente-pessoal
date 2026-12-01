@@ -1,4 +1,4 @@
-import { BadgeCheck, CircleDashed, CreditCard, ScrollText, Search, ShieldPlus, UserPlus, X } from 'lucide-react'
+import { BadgeCheck, CircleDashed, CreditCard, LayoutGrid, ScrollText, Search, ShieldPlus, UserPlus, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
@@ -162,6 +162,81 @@ function CreateUserModal({ onClose, onCreated }: { onClose: () => void; onCreate
   )
 }
 
+interface UserModuleRow { module_key: string; name: string; in_plan: boolean; override: boolean | null; enabled: boolean; is_pro: boolean; pro_allowed: boolean }
+
+/** Admin liga/desliga módulos de um usuário (por cima do plano) e o que o profissional pode atender. */
+function UserModulesEditor({ user, onClose }: { user: AdminUser; onClose: () => void }) {
+  const [rows, setRows] = useState<UserModuleRow[] | null>(null)
+  const [busy, setBusy] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const [q, setQ] = useState('')
+  const load = useCallback(() => supabase.rpc('admin_user_modules', { _user: user.id }).then(({ data, error }) => error ? setError(errorMessage(error)) : setRows(data as UserModuleRow[])), [user.id])
+  useEffect(() => { void load() }, [load])
+
+  async function setMode(m: UserModuleRow, mode: 'plano' | 'liberado' | 'bloqueado') {
+    setBusy(m.module_key); setError('')
+    const { error } = await supabase.rpc('admin_set_user_module', { _user: user.id, _module: m.module_key, _mode: mode })
+    setBusy(null)
+    if (error) return setError(errorMessage(error))
+    void load()
+  }
+  async function setPro(m: UserModuleRow, allowed: boolean) {
+    setBusy(m.module_key); setError('')
+    const { error } = await supabase.rpc('admin_set_pro_module', { _user: user.id, _module: m.module_key, _allowed: allowed })
+    setBusy(null)
+    if (error) return setError(errorMessage(error))
+    void load()
+  }
+  const isPro = rows?.[0]?.is_pro ?? false
+  const shown = (rows ?? []).filter((r) => r.name.toLowerCase().includes(q.toLowerCase()))
+  const mode = (r: UserModuleRow) => (r.override == null ? 'plano' : r.override ? 'liberado' : 'bloqueado')
+  const OPTS = [['plano', 'Plano'], ['liberado', 'Liberar'], ['bloqueado', 'Bloquear']] as const
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose}>
+      <div onClick={(e) => e.stopPropagation()} className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-3xl dark:bg-stone-900">
+        <div className="mb-3 flex items-center justify-between">
+          <div><h2 className="font-display text-xl font-semibold">Módulos de {user.full_name ?? user.email}</h2><p className="text-xs text-stone-500">{user.email}</p></div>
+          <button type="button" className="btn-ghost !p-2" onClick={onClose} aria-label="Fechar"><X className="size-5" /></button>
+        </div>
+        <p className="mb-3 text-sm text-stone-500"><b>Plano</b> = segue o que o plano dá. <b>Liberar</b> ou <b>Bloquear</b> vale por cima do plano, mesmo se o plano mudar.{isPro && <> Em <b>Atende</b> você escolhe com quais módulos o profissional pode trabalhar com os clientes.</>}</p>
+        {error && <div className="mb-3"><Alert>{error}</Alert></div>}
+        {(rows?.length ?? 0) > 8 && (
+          <div className="relative mb-3"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-stone-400" /><input className="input pl-9" placeholder="Buscar módulo" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        )}
+        {!rows ? <Spinner className="size-6" /> : (
+          <ul className="space-y-2">
+            {shown.map((r) => (
+              <li key={r.module_key} className="rounded-2xl border-2 border-stone-200 p-3 dark:border-stone-700">
+                <div className="mb-2 flex items-center gap-2">
+                  <span className="flex-1 font-medium">{r.name}</span>
+                  {busy === r.module_key ? <Spinner /> : (
+                    <span className={`badge ${r.enabled ? 'bg-emerald-100 text-emerald-800' : 'bg-stone-100 text-stone-500'}`}>{r.enabled ? 'Ligado' : 'Desligado'}</span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex rounded-xl bg-stone-100 p-0.5 text-xs dark:bg-stone-800">
+                    {OPTS.map(([k, l]) => (
+                      <button key={k} disabled={!!busy} onClick={() => void setMode(r, k)}
+                        className={`rounded-lg px-2.5 py-1 font-medium ${mode(r) === k ? (k === 'bloqueado' ? 'bg-rose-500 text-white' : k === 'liberado' ? 'bg-emerald-600 text-white' : 'bg-white shadow-sm dark:bg-stone-950') : 'text-stone-600 dark:text-stone-400'}`}>{l}</button>
+                    ))}
+                  </div>
+                  <span className="text-[11px] text-stone-500">{r.in_plan ? 'está no plano' : 'fora do plano'}</span>
+                  {r.is_pro && (
+                    <label className="ml-auto flex items-center gap-1.5 text-xs font-medium">
+                      <input type="checkbox" className="size-4 accent-brand-600" checked={r.pro_allowed} disabled={!!busy} onChange={(e) => void setPro(r, e.target.checked)} /> Atende
+                    </label>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function AdminUsersPage() {
   const { session } = useAuth()
   const [users, setUsers] = useState<AdminUser[] | null>(null)
@@ -170,6 +245,7 @@ export function AdminUsersPage() {
   const filtro = params.get('filtro') ?? ''
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<AdminUser | null>(null)
+  const [modulesOf, setModulesOf] = useState<AdminUser | null>(null)
   const [creating, setCreating] = useState(false)
   const load = useCallback(() => supabase.rpc('admin_list_users').then(({ data, error }) => error ? setError(errorMessage(error)) : setUsers(data as AdminUser[])), [])
   useEffect(() => { void load() }, [load])
@@ -242,6 +318,7 @@ export function AdminUsersPage() {
                     </button>
                   )}
                   <button className="btn-outline !px-2.5 !py-1.5 text-xs" onClick={() => setEditing(u)}><CreditCard className="size-3.5" /> {u.plan_key ? 'Editar plano' : 'Dar plano'}</button>
+                  <button className="btn-outline !px-2.5 !py-1.5 text-xs" onClick={() => setModulesOf(u)}><LayoutGrid className="size-3.5" /> Módulos</button>
                   <AccessLinkButton userId={u.id} name={u.full_name ?? u.email} reset={Boolean(u.last_sign_in_at)} />
                   {!u.last_sign_in_at && <SetPasswordButton userId={u.id} name={u.full_name ?? u.email} />}
                   {isPro && (u.professional_approved
@@ -255,6 +332,7 @@ export function AdminUsersPage() {
           })}
         </div>
       )}
+      {modulesOf && <UserModulesEditor user={modulesOf} onClose={() => { setModulesOf(null); void load() }} />}
       {editing && <SubscriptionEditor user={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void load() }} />}
       {creating && <CreateUserModal onClose={() => setCreating(false)} onCreated={() => void load()} />}
     </div>
