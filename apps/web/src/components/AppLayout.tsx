@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { UpdateButton } from './UpdateButton'
 import { GameChip, GameProvider } from '../game/GameProvider'
+import { GuideTab } from '../game/GuideTab'
 import { useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
@@ -191,6 +192,7 @@ export function AppLayout({ area }: { area: Area }) {
           </NavLink>
           {mobileItems.slice(2, 4).map((i) => <MobileLink key={i.to} item={i} count={countFor(i)} />)}
         </nav>
+        <GuideTab />
       </div>
     </div>
     </GameProvider>
