@@ -9,6 +9,7 @@ import { GuideTab } from '../game/GuideTab'
 import { PlanBanner } from './MyPlan'
 import { QuickRegister } from './QuickRegister'
 import { InstallPrompt } from './InstallApp'
+import { OfflineBar } from './OfflineBar'
 import { BasicsPrompt } from '../modules/wellness/HealthProfile'
 import { DailyPhrase } from '../modules/mystic/MysticPage'
 import { useEffect, useState } from 'react'
@@ -193,6 +194,7 @@ export function AppLayout({ area }: { area: Area }) {
               <span aria-hidden>→</span>
             </NavLink>
           )}
+          {area === 'app' && accountLoaded && <OfflineBar />}
           {area === 'app' && accountLoaded && hasActiveSubscription && <PlanBanner />}
           {area === 'app' && accountLoaded && hasActiveSubscription && <DailyPhrase withMystic={enabled.has('mistico')} />}
           {area === 'app' && accountLoaded && hasActiveSubscription && <BasicsPrompt />}

@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { supabase } from '../lib/supabase'
+import { watchUser } from '../lib/offline'
 import type { AppRole, Module, ProPlan, Profile, Subscription } from '../lib/types'
 
 interface AuthState {
@@ -62,11 +63,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     supabase.auth.getSession().then(async ({ data }) => {
       if (!active) return
       setSession(data.session)
+      watchUser(data.session?.user.id ?? null)
       await load(data.session)
       setLoading(false)
     })
     const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => {
       setSession(s)
+      watchUser(s?.user.id ?? null)
       // Evita chamadas ao banco dentro do callback (recomendação do Supabase).
       setTimeout(() => { void load(s) }, 0)
     })

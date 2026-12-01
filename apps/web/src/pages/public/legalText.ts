@@ -120,6 +120,7 @@ export const PRIVACY: LegalSection[] = [
   ] },
   { title: 'Cookies e armazenamento no aparelho', body: [
     'Usamos apenas o armazenamento necessário para manter você conectado e lembrar preferências (como tema e avisos já vistos). Não usamos cookies de publicidade.',
+    'Para o app funcionar sem internet, uma cópia dos últimos dados que você abriu fica guardada no próprio aparelho, assim como os registros feitos sem conexão até serem enviados. Essa cópia é apagada quando você sai da conta ou quando outra pessoa entra no mesmo aparelho. Não use o app em aparelhos de terceiros sem sair da conta ao terminar.',
   ] },
   { title: 'Mudanças nesta Política', body: [
     'Podemos atualizar esta Política. Mudanças relevantes serão avisadas no Aplicativo antes de valer.',

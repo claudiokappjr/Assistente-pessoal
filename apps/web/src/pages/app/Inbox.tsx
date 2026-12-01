@@ -8,6 +8,7 @@ import { MODULE_ICONS } from '../../components/AppLayout'
 import { Alert, EmptyState, PageHeader, Spinner } from '../../components/ui'
 import { formatDateTime } from '../../lib/format'
 import { notifyDraftsChanged } from '../../lib/pending'
+import { enqueue } from '../../lib/offline'
 import { errorMessage, supabase } from '../../lib/supabase'
 
 export interface Draft {
@@ -104,13 +105,25 @@ export function Composer({ onSent, autoFocus, compact = false }: { onSent?: () =
   const [msg, setMsg] = useState<{ kind: 'error' | 'success' | 'info'; text: string } | null>(null)
   const [photo, setPhoto] = useState<{ media_type: string; data: string; preview: string } | null>(null)
   const [listening, setListening] = useState<SpeechRec | null>(null)
+  const uid = useAuth().session?.user.id
 
   async function send(e?: FormEvent) {
     e?.preventDefault()
     if ((!text.trim() && !photo) || busy) return
     setBusy(true); setMsg(null)
-    const { data, error } = await supabase.functions.invoke('assistant-process', { body: { text, ...(photo ? { image: { media_type: photo.media_type, data: photo.data } } : {}) } })
+    const image = photo ? { media_type: photo.media_type, data: photo.data } : undefined
+    // Sem internet: guarda na fila deste aparelho e envia quando a conexão voltar.
+    const saveOffline = async () => {
+      if (!uid) return false
+      try { await enqueue({ uid, text, image }) } catch { return false }
+      setBusy(false); setText(''); setPhoto(null)
+      setMsg({ kind: 'info', text: 'Sem internet agora. Guardei seu registro neste aparelho e envio sozinho quando a conexão voltar.' })
+      return true
+    }
+    if (!navigator.onLine && await saveOffline()) return
+    const { data, error } = await supabase.functions.invoke('assistant-process', { body: { text, ...(image ? { image } : {}) } })
     setBusy(false)
+    if (error && ((error as Error).name === 'FunctionsFetchError' || /Failed to (fetch|send)|NetworkError|Load failed/i.test(String((error as Error).message))) && await saveOffline()) return
     if (error) {
       let detail = errorMessage(error)
       try { detail = (await (error as { context?: Response }).context?.json())?.error ?? detail } catch { /* corpo não JSON */ }

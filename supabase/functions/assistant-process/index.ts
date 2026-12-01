@@ -27,10 +27,10 @@ Deno.serve(async (req) => {
   const user = auth?.user
   if (!user) return json({ error: 'Não autenticado' }, 401)
 
-  let body: { text?: string; reprocess_message_id?: string; image?: { media_type?: string; data?: string } }
+  let body: { text?: string; reprocess_message_id?: string; image?: { media_type?: string; data?: string }; sent_at?: string }
   try { body = await req.json() } catch { return json({ error: 'Corpo inválido' }, 400) }
 
   const image = body.image?.data && body.image.media_type ? { media_type: String(body.image.media_type), data: String(body.image.data) } : undefined
-  const r = await processMessage(admin, user.id, { text: body.text, reprocessId: body.reprocess_message_id, channel: 'app', image })
+  const r = await processMessage(admin, user.id, { text: body.text, reprocessId: body.reprocess_message_id, channel: 'app', image, sentAt: body.sent_at ? String(body.sent_at) : undefined })
   return json(r.body, r.status)
 })

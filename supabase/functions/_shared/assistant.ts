@@ -156,7 +156,7 @@ export interface ProcessResult { status: number; body: Record<string, unknown> }
  */
 export async function processMessage(
   admin: SupabaseClient, userId: string,
-  opts: { text?: string; channel?: 'app' | 'whatsapp'; externalId?: string; reprocessId?: string; image?: ImageInput },
+  opts: { text?: string; channel?: 'app' | 'whatsapp'; externalId?: string; reprocessId?: string; image?: ImageInput; sentAt?: string },
 ): Promise<ProcessResult> {
   const json = (body: Record<string, unknown>, status = 200) => ({ status, body })
   const user = { id: userId }
@@ -214,7 +214,10 @@ export async function processMessage(
   }
 
   // 5. Classificação e extração.
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'long' }).format(new Date())
+  // Registro feito sem internet e enviado depois: "hoje" é o dia em que a pessoa escreveu (até 7 dias atrás).
+  const sent = opts.sentAt ? new Date(opts.sentAt) : null
+  const when = sent && !Number.isNaN(sent.getTime()) && sent.getTime() <= Date.now() + 60000 && Date.now() - sent.getTime() < 7 * 86400000 ? sent : new Date()
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'long' }).format(when)
   try {
     const system = systemPrompt(modules, today)
     const first = await callClaude(apiKey, MODEL, system, text, opts.image)
