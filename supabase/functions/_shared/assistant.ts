@@ -14,11 +14,11 @@ export const MAX_TEXT = 4000
 const KINDS: Record<string, string[]> = {
   financas: ['despesa', 'receita', 'conta_a_pagar', 'conta_a_receber'],
   agenda: ['compromisso', 'lembrete'],
-  saude: ['sintoma', 'medicamento', 'consulta', 'exame'],
+  saude: ['sintoma', 'medicamento', 'consulta', 'exame', 'peso'],
   psicanalise: ['sonho', 'insight'],
-  nutricao: ['refeicao', 'agua'],
-  exercicios: ['treino'],
-  ciclo: ['menstruacao', 'sintoma_ciclo'],
+  nutricao: ['refeicao', 'agua', 'peso'],
+  exercicios: ['treino', 'peso'],
+  ciclo: ['menstruacao', 'sintoma_ciclo', 'duracao_ciclo'],
   memorias: ['nota', 'ideia', 'acontecimento'],
 }
 
@@ -46,10 +46,11 @@ Em "fields", informe pares campo/valor (valor sempre como texto). Campos sugerid
 - financas: valor_centavos, data, descricao, categoria, forma_pagamento, vencimento, parcelas
 - exercicios: atividade, duracao_min, series, repeticoes, carga_kg, distancia_km, data
 - agenda: titulo, data, horario, duracao_min, local, com_quem
-- saude: descricao, intensidade (1-10), medicamento, dose, data, horario
+- saude: descricao, intensidade (1-10), medicamento, dose, data, horario; consulta: especialidade, profissional, local
+- peso (em saude, nutricao ou exercicios, o que estiver habilitado; prefira saude): peso_kg, data
 - psicanalise: relato, emocoes, data
 - nutricao: refeicao, alimentos, quantidade_ml, data, horario
-- ciclo: data_inicio, fluxo, sintomas, intensidade
+- ciclo: data_inicio, fluxo, sintomas, intensidade; duracao_ciclo (quando a pessoa diz quantos dias o ciclo dela costuma durar): duracao_dias
 - memorias: texto, tags`
 }
 
@@ -94,7 +95,7 @@ const SCHEMA = {
 interface ClaudeItem { module_key: string; kind: string; title: string; fields: { campo: string; valor: string }[]; confidence: number; ambiguity: string }
 interface ClaudeResult { intent: string; reply: string; items: ClaudeItem[] }
 
-const NUMERIC = new Set(['valor_centavos', 'parcelas', 'duracao_min', 'series', 'repeticoes', 'carga_kg', 'distancia_km', 'intensidade', 'quantidade_ml'])
+const NUMERIC = new Set(['valor_centavos', 'parcelas', 'duracao_min', 'series', 'repeticoes', 'carga_kg', 'distancia_km', 'intensidade', 'quantidade_ml', 'peso_kg', 'duracao_dias'])
 const LISTS = new Set(['alimentos', 'emocoes', 'sintomas', 'tags'])
 
 function toData(fields: ClaudeItem['fields']): Record<string, unknown> {

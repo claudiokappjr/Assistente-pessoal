@@ -1161,4 +1161,38 @@ select test.ok((select count(*) from public.cycle_settings) = 0, 'Profissional s
 with u as (update public.cycle_settings set cycle_length = 28 returning 1) select test.ok((select count(*) from u) = 0, 'Outra pessoa não altera');
 rollback;
 
+-- Ligação entre módulos: peso, retorno de consulta, consulta do profissional, assistente.
+insert into public.assistant_messages (id, owner_id, content_text, status) values ('10000000-0000-0000-0000-000000000030', '00000000-0000-0000-0000-00000000000a', 'x', 'processed');
+insert into public.assistant_drafts (id, owner_id, message_id, module_key, kind, title, data) values
+  ('20000000-0000-0000-0000-000000000030', '00000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000030', 'saude', 'peso', 'Peso', '{"peso_kg":"81,5"}'),
+  ('20000000-0000-0000-0000-000000000031', '00000000-0000-0000-0000-00000000000a', '10000000-0000-0000-0000-000000000030', 'ciclo', 'duracao_ciclo', 'Ciclo', '{"duracao_dias":"36"}');
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.body_weights (measured_on, weight_kg) values (current_date - 10, 80);
+select test.ok((select weight_kg from public.wellness_goals) = 80, 'Peso registrado atualiza as metas');
+insert into public.body_weights (measured_on, weight_kg) values (current_date - 30, 85);
+select test.ok((select weight_kg from public.wellness_goals) = 80, 'Peso antigo não substitui o mais recente');
+update public.wellness_goals set weight_kg = 79;
+select test.ok((select count(*) from public.body_weights where weight_kg = 79) = 1, 'Peso mudado nas metas entra no histórico');
+update public.assistant_drafts set status = 'confirmed' where message_id = '10000000-0000-0000-0000-000000000030';
+select test.ok((select weight_kg from public.wellness_goals) = 81.5, 'Assistente registra o peso');
+select test.ok((select cycle_length from public.cycle_settings) = 36, 'Assistente guarda a duração do ciclo');
+insert into public.consultations (id, specialty, professional_name, next_return_on) values ('00000000-0000-0000-0000-0000000000e1', 'Cardiologia', 'Dr. Bruno', current_date + 30);
+select test.ok((select title from public.agenda_events where consultation_id = '00000000-0000-0000-0000-0000000000e1') = 'Retorno: Dr. Bruno', 'Retorno da consulta vai para a agenda');
+update public.consultations set next_return_on = current_date + 40 where id = '00000000-0000-0000-0000-0000000000e1';
+select test.ok((select count(*) from public.agenda_events where consultation_id = '00000000-0000-0000-0000-0000000000e1' and (starts_at at time zone 'America/Sao_Paulo')::date = current_date + 40) = 1, 'Mudar o retorno muda a agenda (sem duplicar)');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select test.ok((select count(*) from public.body_weights) = 0, 'Admin não vê peso');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+select test.ok((select count(*) from public.body_weights where owner_id = '00000000-0000-0000-0000-00000000000a') > 0, 'Profissional com consentimento de Exercícios vê o peso');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select test.ok((select count(*) from public.body_weights) = 0, 'Estranho não vê peso');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+insert into public.pro_appointments (id, client_id, client_name, starts_at) values ('00000000-0000-0000-0000-0000000000e2', '00000000-0000-0000-0000-0000000000c1', 'Ciro', now() + interval '2 days');
+update public.pro_appointments set status = 'cancelada' where id = '00000000-0000-0000-0000-0000000000e2';
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select test.ok((select title like 'Cancelada:%' and done from public.agenda_events where pro_appointment_id = '00000000-0000-0000-0000-0000000000e2'), 'Consulta do profissional aparece (e cancela) na agenda do cliente');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

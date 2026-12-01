@@ -36,6 +36,7 @@ const GUIDES: { prefix: string; end?: boolean; guide: Guide }[] = [
   { prefix: '/app/agenda', guide: { key: 'agenda', title: 'Agenda', emoji: '📅', lesson: [
     { emoji: '📅', title: 'Sua agenda', body: 'Compromissos, lembretes e tarefas. Pode criar aqui ou mandar no WhatsApp: "reunião sexta às 10h".' },
     { emoji: '⏰', title: 'Dica', body: 'Coloque horário sempre que puder: assim o assistente consegue lembrar você na hora certa.' },
+    { emoji: '🔗', title: 'Entra sozinho', body: 'Retornos marcados em Saúde → Consultas e consultas marcadas pelo seu profissional aparecem aqui automaticamente.' },
   ], steps: [
     { emoji: '➕', title: 'Criar o primeiro compromisso', to: '/app/agenda', check: own('agenda_events') },
   ] } },
@@ -50,10 +51,11 @@ const GUIDES: { prefix: string; end?: boolean; guide: Guide }[] = [
   ] } },
   { prefix: '/app/saude', guide: { key: 'saude', title: 'Saúde e Medicina', emoji: '🩺', lesson: [
     { emoji: '🩺', title: 'Sua saúde num lugar só', body: 'Registre sintomas, pressão, glicemia, sono, medicamentos, exames e consultas. Tudo fica com data e vira gráfico.' },
-    { emoji: '🔗', title: 'Conversa com os outros módulos', body: 'Peso registrado aqui aparece na Nutrição e nos Exercícios; o que você come e treina aparece no resumo da Saúde.' },
+    { emoji: '🔗', title: 'Conversa com os outros módulos', body: 'O peso é um só para Saúde, Nutrição e Exercícios. A aba Resumo junta alimentação, treinos, remédios e próximas consultas. Retorno marcado numa consulta vira compromisso na Agenda.' },
     { emoji: '👩‍⚕️', title: 'Com o seu médico', body: 'Se você autorizar, o profissional vê estes dados (só leitura) e pode acompanhar sua evolução. Você pode tirar a autorização quando quiser.' },
   ], steps: [
-    { emoji: '📝', title: 'Fazer o primeiro registro de saúde', to: '/app/saude', check: own('health_entries') },
+    { emoji: '⚖️', title: 'Registrar seu peso', to: '/app/saude?aba=resumo', label: 'Registrar', check: own('body_weights') },
+    { emoji: '📝', title: 'Fazer o primeiro registro no diário', to: '/app/saude?aba=diario', check: own('health_entries') },
     { emoji: '💊', title: 'Cadastrar um medicamento em uso', to: '/app/saude', check: own('medications') },
     { emoji: '🧪', title: 'Guardar um exame', to: '/app/saude', check: own('lab_exams') },
   ] } },
@@ -79,7 +81,7 @@ const GUIDES: { prefix: string; end?: boolean; guide: Guide }[] = [
   ] } },
   { prefix: '/app/ciclo', guide: { key: 'ciclo', title: 'Ciclo', emoji: '🌸', lesson: [
     { emoji: '🌸', title: 'Seu ciclo em fases', body: 'Registre o primeiro dia de cada menstruação. Com isso o app mostra a fase atual e estima a próxima.' },
-    { emoji: '📏', title: 'Informe a duração', body: 'Se você já sabe quantos dias seu ciclo costuma ter, informe abaixo da roda: o app usa esse número até ter 3 ciclos registrados.' },
+    { emoji: '📏', title: 'Informe a duração', body: 'Se você já sabe quantos dias seu ciclo costuma ter, informe abaixo da roda (ou mande no WhatsApp: "meu ciclo dura 36 dias"). O app usa esse número até ter 3 ciclos registrados.' },
   ], steps: [
     { emoji: '📏', title: 'Informar a duração do seu ciclo', to: '/app/ciclo', check: own('cycle_settings') },
     { emoji: '🩸', title: 'Registrar a última menstruação', to: '/app/ciclo', check: own('cycle_entries', ['kind', 'menstruacao']) },

@@ -38,7 +38,7 @@ const KIND_LABEL: Record<string, string> = {
   despesa: 'Despesa', receita: 'Receita', conta_a_pagar: 'Conta a pagar', conta_a_receber: 'Conta a receber',
   compromisso: 'Compromisso', lembrete: 'Lembrete', sintoma: 'Sintoma', medicamento: 'Medicamento', consulta: 'Consulta', exame: 'Exame',
   sonho: 'Sonho', insight: 'Insight', refeicao: 'Refeição', agua: 'Água', treino: 'Treino', menstruacao: 'Menstruação',
-  sintoma_ciclo: 'Sintoma do ciclo', nota: 'Nota', ideia: 'Ideia', acontecimento: 'Acontecimento',
+  sintoma_ciclo: 'Sintoma do ciclo', duracao_ciclo: 'Duração do ciclo', peso: 'Peso', nota: 'Nota', ideia: 'Ideia', acontecimento: 'Acontecimento',
 }
 const FIELD_LABEL: Record<string, string> = {
   valor_centavos: 'Valor', data: 'Data', descricao: 'Descrição', categoria: 'Categoria', forma_pagamento: 'Pagamento',

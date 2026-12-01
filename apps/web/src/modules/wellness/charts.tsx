@@ -14,7 +14,7 @@ export interface Goals {
 // cópia. Quando uma tela salva e recarrega, todas as outras se atualizam juntas.
 const goalsCache = new Map<string, Goals | null>()
 const goalsListeners = new Map<string, Set<(g: Goals | null) => void>>()
-async function fetchGoals(owner: string) {
+export async function fetchGoals(owner: string) {
   const { data } = await supabase.from('wellness_goals').select('*').eq('owner_id', owner).maybeSingle()
   const g = (data as Goals | null) ?? null
   goalsCache.set(owner, g)
