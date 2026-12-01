@@ -89,3 +89,18 @@
   from { opacity: 0; transform: translateY(-4px); }
   to { opacity: 1; transform: none; }
 }
+
+/* Prontuário aberto ao lado (telas médias e tablets deitados): o conteúdo do
+   cliente fica estreito, então as grades voltam a uma coluna só. */
+@media (min-width: 64rem) and (max-width: 95.98rem) {
+  .narrow-mode [class*="sm:grid-cols-"],
+  .narrow-mode [class*="md:grid-cols-"],
+  .narrow-mode [class*="lg:grid-cols-"],
+  .narrow-mode [class*="xl:grid-cols-"] { grid-template-columns: minmax(0, 1fr); }
+  .narrow-mode [class*="sm:col-span-"],
+  .narrow-mode [class*="md:col-span-"],
+  .narrow-mode [class*="lg:col-span-"],
+  .narrow-mode [class*="xl:col-span-"] { grid-column: auto; }
+  .narrow-mode [class*="md:flex-row"],
+  .narrow-mode [class*="lg:flex-row"] { flex-direction: column; }
+}

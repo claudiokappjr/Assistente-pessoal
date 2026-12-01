@@ -364,7 +364,7 @@ export function ProClientDetailPage() {
   const allowed = consented.filter((m) => contracted.has(m.key))
   const notContracted = consented.filter((m) => !contracted.has(m.key))
   return (
-    <div className={showChart ? 'lg:mr-[440px] xl:mr-[400px]' : ''}>
+    <div className={showChart ? 'narrow-mode lg:mr-[440px]' : ''}>
       {showChart && link && link.status !== 'ended' && <ProntuarioPanel clientId={clientId!} clientName={name ?? 'Cliente'} appointmentId={params.get('consulta')} consented={allowed.map((m) => m.key)} onClose={() => setChart(false)} />}
       <RouterLink to="/pro/clientes" className="btn-ghost mb-3 !px-2"><ArrowLeft className="size-4" /> Clientes</RouterLink>
       <PageHeader title={name ?? 'Cliente'} subtitle={link?.status === 'active' ? `Cliente desde ${formatDate(link.accepted_at)} · somente leitura` : 'Vínculo não está ativo'}

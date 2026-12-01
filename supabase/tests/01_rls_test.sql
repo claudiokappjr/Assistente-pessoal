@@ -1147,4 +1147,18 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
 select test.ok((select count(*) from public.game_progress where owner_id = '00000000-0000-0000-0000-00000000000a') = 0, 'Ninguém vê o progresso de outra pessoa');
 rollback;
 
+-- Ciclo: duração informada pela pessoa; só ela (e profissional com consentimento) vê.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.cycle_settings (cycle_length) values (36);
+select test.ok((select cycle_length from public.cycle_settings) = 36, 'Dona salva a duração do ciclo');
+select test.fails($$update public.cycle_settings set cycle_length = 5$$, 'Duração fora do possível é recusada');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select test.ok((select count(*) from public.cycle_settings) = 0, 'Admin não vê a duração do ciclo');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+select test.ok((select count(*) from public.cycle_settings) = 0, 'Profissional sem consentimento não vê');
+with u as (update public.cycle_settings set cycle_length = 28 returning 1) select test.ok((select count(*) from u) = 0, 'Outra pessoa não altera');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

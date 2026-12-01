@@ -14,6 +14,24 @@ interface Note {
 }
 type Kind = 'sessao' | 'anamnese' | 'evolucao' | 'observacao'
 const KINDS: Record<Kind, string> = { sessao: 'Sessão', anamnese: 'Anamnese', evolucao: 'Evolução', observacao: 'Observação' }
+// Modelos prontos: preenchem o campo de anotações com a estrutura.
+const TEMPLATES: { key: string; label: string; kind: Kind; hint: string; text: string }[] = [
+  { key: 'soap', label: 'SOAP', kind: 'evolucao', hint: 'Subjetivo, Objetivo, Avaliação, Plano',
+    text: 'S – Subjetivo (o que o paciente relata):\n\n\nO – Objetivo (o que foi observado/medido):\n\n\nA – Avaliação (análise, hipóteses):\n\n\nP – Plano (conduta, orientações, retorno):\n' },
+  { key: 'dap', label: 'DAP', kind: 'sessao', hint: 'Dados, Avaliação, Plano',
+    text: 'D – Dados (o que foi trazido e observado):\n\n\nA – Avaliação (compreensão clínica):\n\n\nP – Plano (próximos passos):\n' },
+  { key: 'anamnese', label: 'Anamnese', kind: 'anamnese', hint: 'Primeira consulta completa',
+    text: 'Queixa principal:\n\nHistória da queixa atual:\n\nAntecedentes pessoais (doenças, cirurgias, internações):\n\nAntecedentes familiares:\n\nMedicações em uso:\n\nAlergias:\n\nHábitos (sono, alimentação, atividade física, álcool, tabaco):\n\nContexto de vida (trabalho, família, rotina):\n\nExame / observações:\n\nHipóteses:\n\nConduta e combinados:\n' },
+  { key: 'evolucao', label: 'Evolução', kind: 'evolucao', hint: 'Retorno curto',
+    text: 'Como chegou hoje:\n\nEvolução desde o último encontro:\n\nConduta:\n\nPróximo retorno:\n' },
+  { key: 'psico', label: 'Sessão de psicoterapia', kind: 'sessao', hint: 'Temas, afetos, intervenções',
+    text: 'Tema(s) trazido(s):\n\nConteúdos e associações relevantes:\n\nAfetos observados:\n\nIntervenções realizadas:\n\nCombinados para a próxima sessão:\n' },
+  { key: 'nutri', label: 'Consulta nutricional', kind: 'evolucao', hint: 'Recordatório, adesão, ajustes',
+    text: 'Recordatório alimentar (24h):\n\nAdesão ao plano:\n\nMedidas (peso, cintura, outras):\n\nSintomas (digestão, fome, saciedade, energia):\n\nAjustes no plano:\n\nMetas até o retorno:\n' },
+  { key: 'treino', label: 'Avaliação física', kind: 'anamnese', hint: 'Objetivo, limitações, prescrição',
+    text: 'Objetivo:\n\nLimitações / dores / lesões:\n\nTestes e medidas:\n\nPrescrição (frequência, tipo, intensidade):\n\nReavaliar em:\n' },
+]
+
 const METRICS = [
   { key: 'mood', label: 'Humor', color: 'stroke-emerald-500', dot: 'fill-emerald-500', bg: 'bg-emerald-500', hint: '0 muito baixo · 10 muito bom' },
   { key: 'anxiety', label: 'Ansiedade', color: 'stroke-rose-500', dot: 'fill-rose-500', bg: 'bg-rose-500', hint: '0 nenhuma · 10 muito alta' },
@@ -157,6 +175,19 @@ function Editor({ clientId, appointmentId, consented, initial, allTags, onSaved,
         <label className="block"><span className="label">Data</span><input type="date" className="input" value={f.note_date} onChange={(e) => setF((x) => ({ ...x, note_date: e.target.value }))} /></label>
         <label className="block"><span className="label">Tipo</span>
           <select className="input" value={f.kind} onChange={(e) => setF((x) => ({ ...x, kind: e.target.value as Kind }))}>{Object.entries(KINDS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+      </div>
+      <div>
+        <span className="label">Modelo pronto (opcional)</span>
+        <div className="flex flex-wrap gap-1">
+          {TEMPLATES.map((t) => (
+            <button key={t.key} type="button" title={t.hint} className="badge border border-stone-300 text-stone-700 hover:bg-stone-100 dark:border-stone-700 dark:text-stone-300 dark:hover:bg-stone-800"
+              onClick={() => setF((x) => {
+                const has = x.content.trim().length > 0
+                if (has && !confirm(`Acrescentar o modelo ${t.label} no fim do que já está escrito?`)) return x
+                return { ...x, kind: has ? x.kind : t.kind, content: has ? `${x.content.trimEnd()}\n\n${t.text}` : t.text }
+              })}>{t.label}</button>
+          ))}
+        </div>
       </div>
       <label className="block"><span className="label">Anotações</span>
         <textarea className="input min-h-40 text-[15px] leading-relaxed" value={f.content} onChange={(e) => setF((x) => ({ ...x, content: e.target.value }))} placeholder="O que foi trazido, o que foi trabalhado, observações clínicas, combinados para a próxima sessão…" /></label>

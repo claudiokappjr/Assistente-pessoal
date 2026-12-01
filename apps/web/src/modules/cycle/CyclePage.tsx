@@ -33,6 +33,8 @@ interface Model {
   lengths: number[]
   avg: number
   assumed: boolean
+  source: 'medido' | 'informado' | 'padrao'
+  measured: number | null
   periodLen: number
   last: string
   day: number
@@ -49,7 +51,9 @@ function phaseOf(day: number, m: Pick<Model, 'periodLen' | 'ovulation' | 'fertil
   return 'lutea'
 }
 
-function buildModel(entries: Entry[], today: string): Model | null {
+interface Settings { cycle_length: number | null; period_length: number | null }
+
+function buildModel(entries: Entry[], today: string, cfg: Settings | null): Model | null {
   const per = entries.filter((e) => e.kind === 'menstruacao').sort((a, b) => a.started_on.localeCompare(b.started_on))
   // Registros a menos de 10 dias um do outro são a mesma menstruação.
   const starts: { start: string; end: string | null }[] = []
@@ -62,16 +66,20 @@ function buildModel(entries: Entry[], today: string): Model | null {
   const lengths: number[] = []
   for (let i = 1; i < starts.length; i++) { const d = diff(starts[i - 1].start, starts[i].start); if (d >= 18 && d <= 50) lengths.push(d) }
   const recent = lengths.slice(-6)
-  const assumed = recent.length === 0
-  const avg = assumed ? 28 : Math.round(recent.reduce((s, x) => s + x, 0) / recent.length)
+  const measured = recent.length ? Math.round(recent.reduce((s, x) => s + x, 0) / recent.length) : null
+  // A duração que a pessoa informou vale até haver 3 ciclos medidos; sem nenhuma, usa 28.
+  const informed = cfg?.cycle_length ?? null
+  const source: Model['source'] = informed && recent.length < 3 ? 'informado' : measured ? 'medido' : informed ? 'informado' : 'padrao'
+  const avg = source === 'informado' ? informed! : source === 'medido' ? measured! : 28
+  const assumed = source !== 'medido'
   const durs = starts.filter((s) => s.end).map((s) => diff(s.start, s.end!) + 1).filter((x) => x >= 1 && x <= 12)
-  const periodLen = durs.length ? Math.round(durs.reduce((s, x) => s + x, 0) / durs.length) : 5
+  const periodLen = durs.length ? Math.round(durs.reduce((s, x) => s + x, 0) / durs.length) : (cfg?.period_length ?? 5)
   const last = starts[starts.length - 1].start
   const ovulation = Math.max(periodLen + 2, avg - 14)
   const spread = recent.length >= 2 ? Math.max(2, Math.ceil((Math.max(...recent) - Math.min(...recent)) / 2)) : 3
   return {
     starts: starts.map((s) => ({ start: s.start, end: s.end ?? addDays(s.start, periodLen - 1) })),
-    lengths, avg, assumed, periodLen, last, day: diff(last, today) + 1, ovulation,
+    lengths, avg, assumed, source, measured, periodLen, last, day: diff(last, today) + 1, ovulation,
     fertile: [Math.max(periodLen + 1, ovulation - 5), ovulation + 1], next: addDays(last, avg), spread,
   }
 }
@@ -200,6 +208,37 @@ function SymptomBars({ items }: { items: [string, number][] }) {
   )
 }
 
+// ------------------------------------------------------------------ duração informada
+function CycleSettingsForm({ cfg, onDone, cancelable = true }: { cfg: Settings | null; onDone: (c: Settings | null) => void; cancelable?: boolean }) {
+  const [len, setLen] = useState(String(cfg?.cycle_length ?? ''))
+  const [per, setPer] = useState(String(cfg?.period_length ?? ''))
+  const [err, setErr] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  async function save() {
+    const c = len ? Number(len) : null, p = per ? Number(per) : null
+    if (c !== null && (!Number.isInteger(c) || c < 18 || c > 60)) { setErr('O ciclo deve ter entre 18 e 60 dias.'); return }
+    if (p !== null && (!Number.isInteger(p) || p < 1 || p > 12)) { setErr('A menstruação deve durar entre 1 e 12 dias.'); return }
+    setBusy(true)
+    const { error } = await supabase.from('cycle_settings').upsert({ cycle_length: c, period_length: p })
+    setBusy(false)
+    if (error) { setErr('Não foi possível salvar. Tente de novo.'); return }
+    onDone({ cycle_length: c, period_length: p })
+  }
+  return (
+    <div className="mt-3 rounded-xl border border-stone-200 p-3 text-sm dark:border-stone-700">
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block"><span className="text-xs text-stone-500">Meu ciclo dura (dias)</span><input className="input mt-1" inputMode="numeric" value={len} onChange={(e) => setLen(e.target.value.replace(/\D/g, ''))} placeholder="ex.: 36" /></label>
+        <label className="block"><span className="text-xs text-stone-500">Menstruação dura (dias)</span><input className="input mt-1" inputMode="numeric" value={per} onChange={(e) => setPer(e.target.value.replace(/\D/g, ''))} placeholder="ex.: 5" /></label>
+      </div>
+      {err && <p className="mt-2 text-xs text-rose-600">{err}</p>}
+      <div className="mt-2 flex justify-end gap-2">
+        {cancelable && <button className="btn-ghost !py-1 text-xs" onClick={() => onDone(null)}>Cancelar</button>}
+        <button className="btn-primary !py-1 text-xs" disabled={busy} onClick={() => void save()}>Salvar</button>
+      </div>
+    </div>
+  )
+}
+
 // ------------------------------------------------------------------ página
 export function CyclePage({ ownerId, embedded = false }: { ownerId?: string; embedded?: boolean }) {
   const { session } = useAuth()
@@ -208,15 +247,19 @@ export function CyclePage({ ownerId, embedded = false }: { ownerId?: string; emb
   const [rows, setRows] = useState<Entry[] | null>(null)
   const [refresh, setRefresh] = useState(0)
   const [phaseInfo, setPhaseInfo] = useState<Phase | null>(null)
+  const [cfg, setCfg] = useState<Settings | null>(null)
+  const [editCfg, setEditCfg] = useState(false)
 
   const load = useCallback(async () => {
     const { data } = await supabase.from('cycle_entries').select('id, kind, started_on, ended_on, flow, symptoms')
       .eq('owner_id', owner).order('started_on', { ascending: false }).limit(500)
+    const { data: c } = await supabase.from('cycle_settings').select('cycle_length, period_length').eq('owner_id', owner).maybeSingle()
+    setCfg((c ?? null) as Settings | null)
     setRows((data ?? []) as Entry[])
   }, [owner])
   useEffect(() => { void load() }, [load, refresh])
 
-  const m = useMemo(() => (rows ? buildModel(rows, todayISO()) : null), [rows])
+  const m = useMemo(() => (rows ? buildModel(rows, todayISO(), cfg) : null), [rows, cfg])
   const symptoms = useMemo(() => {
     const from = addDays(todayISO(), -183)
     const c = new Map<string, number>()
@@ -246,6 +289,7 @@ export function CyclePage({ ownerId, embedded = false }: { ownerId?: string; emb
           <EmptyState icon={CalendarHeart} title="Registre sua última menstruação">
             {readOnly ? 'A cliente ainda não registrou menstruações.' : 'Com o primeiro registro (data de início) já aparece a roda do ciclo. A partir do segundo, as previsões usam a sua média.'}
           </EmptyState>
+          {!readOnly && <div className="mx-auto mt-3 max-w-sm"><CycleSettingsForm cfg={cfg} cancelable={false} onDone={(c) => { if (c) setCfg(c) }} /></div>}
         </div>
       ) : (
         <div className="mb-8 space-y-4">
@@ -253,14 +297,18 @@ export function CyclePage({ ownerId, embedded = false }: { ownerId?: string; emb
             <section className="card">
               <CycleWheel key={`${m.last}-${m.avg}`} m={m} />
               <div className="mt-4 grid grid-cols-3 gap-2 text-center">
-                <div className="rounded-xl bg-stone-100 p-2 dark:bg-stone-800"><div className="text-[11px] text-stone-500">Ciclo médio</div><div className="font-display text-lg font-semibold">{m.avg} dias</div></div>
+                <div className="rounded-xl bg-stone-100 p-2 dark:bg-stone-800"><div className="text-[11px] text-stone-500">{m.source === 'medido' ? 'Ciclo médio' : m.source === 'informado' ? 'Ciclo informado' : 'Ciclo (padrão)'}</div><div className="font-display text-lg font-semibold">{m.avg} dias</div></div>
                 <div className="rounded-xl bg-stone-100 p-2 dark:bg-stone-800"><div className="text-[11px] text-stone-500">Menstruação</div><div className="font-display text-lg font-semibold">~{m.periodLen} dias</div></div>
                 <div className="rounded-xl bg-rose-50 p-2 dark:bg-rose-950/40"><div className="text-[11px] text-stone-500">Próxima</div><div className="font-display text-lg font-semibold">{br(m.next)}</div></div>
               </div>
               <p className="mt-3 text-center text-xs text-stone-500">
                 Previsão: entre <b>{br(addDays(m.next, -m.spread))}</b> e <b>{br(addDays(m.next, m.spread))}</b>.
-                {m.assumed && ' Usando 28 dias (média comum) até haver dois ciclos registrados.'}
+                {m.source === 'padrao' && ' Usando 28 dias (média comum): informe a duração do seu ciclo ou registre mais menstruações.'}
+                {m.source === 'informado' && ` Usando os ${m.avg} dias informados${m.measured ? ` (medido até agora: ${m.measured} dias)` : ''} até haver 3 ciclos registrados.`}
               </p>
+              {!readOnly && (editCfg
+                ? <CycleSettingsForm cfg={cfg} onDone={(c) => { setEditCfg(false); if (c) setCfg(c) }} />
+                : <button className="btn-ghost mx-auto mt-1 flex !py-1 text-xs" onClick={() => setEditCfg(true)}>{cfg?.cycle_length ? `Meu ciclo: ${cfg.cycle_length} dias · alterar` : 'Informar a duração do meu ciclo'}</button>)}
             </section>
 
             <section className="card">
