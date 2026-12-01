@@ -1,5 +1,5 @@
 import { AlertTriangle, Camera, Check, CircleHelp, ExternalLink, Inbox, Mic, Pencil, RotateCw, Send, Sparkles, Trash2, X } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
 import { MODULES, type Row } from '../../modules/config'
@@ -32,6 +32,8 @@ interface Message {
   reply_text: string | null
   error: string | null
   created_at: string
+  channel?: string | null
+  content_type?: string | null
   assistant_drafts: Draft[]
 }
 
@@ -305,14 +307,22 @@ export function InboxPage() {
   const { modules } = useAuth()
   const [messages, setMessages] = useState<Message[] | null>(null)
   const [tab, setTab] = useState<Tab>('pendentes')
+  const firstLoad = useRef(false)
   const [reprocessing, setReprocessing] = useState<string | null>(null)
   const [allModules, setAllModules] = useState<Record<string, string>>({})
 
   const load = useCallback(async () => {
     const { data } = await supabase.from('assistant_messages')
-      .select('id, content_text, status, intent, reply_text, error, created_at, assistant_drafts(*)')
+      .select('id, content_text, status, intent, reply_text, error, created_at, channel, content_type, assistant_drafts(*)')
       .order('created_at', { ascending: false }).limit(50)
-    setMessages((data ?? []) as Message[])
+    const list = (data ?? []) as Message[]
+    setMessages(list)
+    // Sem nada pendente, abre em "Todas" para mostrar o que já foi salvo (inclusive pelo WhatsApp).
+    if (!firstLoad.current) {
+      firstLoad.current = true
+      const hasPending = list.some((m) => m.status === 'failed' || m.status === 'processing' || m.assistant_drafts.some((d) => d.status === 'pending'))
+      if (!hasPending) setTab('todas')
+    }
   }, [])
   useEffect(() => {
     void load()
@@ -402,7 +412,7 @@ export function InboxPage() {
               </div>
             ) : (
               <div className="flex items-start justify-between gap-3">
-                <p className="whitespace-pre-wrap text-[15px]">“{m.content_text}”</p>
+                <p className="whitespace-pre-wrap text-[15px]">{m.content_type === 'image' ? '📷 Foto' : ''}{m.content_type === 'image' && m.content_text && m.content_text !== '[foto]' ? ': ' : ''}{m.content_text && m.content_text !== '[foto]' ? `“${m.content_text}”` : ''}{m.channel === 'whatsapp' && <span className="ml-2 align-middle text-[11px] font-medium text-emerald-700">via WhatsApp</span>}</p>
                 <div className="flex shrink-0">
                   {m.status !== 'processing' && <button className="btn-ghost !p-1.5 text-stone-400" onClick={() => setEditingMsg({ id: m.id, text: m.content_text ?? '' })} aria-label="Editar mensagem"><Pencil className="size-4" /></button>}
                   <button className="btn-ghost !p-1.5 text-stone-400" onClick={() => void remove(m)} aria-label="Apagar mensagem"><Trash2 className="size-4" /></button>

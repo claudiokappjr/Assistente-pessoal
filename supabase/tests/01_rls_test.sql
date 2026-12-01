@@ -1318,4 +1318,23 @@ select test.ok((select pro_modules from public.subscriptions s join public.plans
 select test.fails($$select public.admin_set_pro_module('00000000-0000-0000-0000-0000000000e1', 'nutricao', true)$$, 'Sem plano profissional não define atendimento');
 rollback;
 
+
+-- Assistente: despesa cai na conta, categoria e projeto cadastrados (pelo nome exato)
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.fin_accounts (id, name) values ('70000000-0000-0000-0000-0000000000a1', 'Mercado Pago - Conta');
+insert into public.fin_projects (id, name) values ('70000000-0000-0000-0000-0000000000b1', 'Casa Nova');
+insert into public.fin_categories (id, name, kind) values ('70000000-0000-0000-0000-0000000000c1', 'Material construção', 'despesa');
+reset role;
+insert into public.assistant_messages (id, owner_id, content_text, status) values ('70000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-00000000000a', 'calhas 870 pix mercado pago casa nova', 'processed');
+insert into public.assistant_drafts (id, owner_id, message_id, module_key, kind, title, data)
+values ('70000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-00000000000a', '70000000-0000-0000-0000-0000000000d1', 'financas', 'despesa', 'Calhas',
+        '{"valor_centavos": 87000, "conta": "mercado pago - conta", "projeto": "Casa Nova", "categoria": "Material Construção"}');
+set local role authenticated;
+update public.assistant_drafts set status = 'confirmed' where id = '70000000-0000-0000-0000-0000000000d2';
+select test.ok((select account_id = '70000000-0000-0000-0000-0000000000a1' and project_id = '70000000-0000-0000-0000-0000000000b1' and category_id = '70000000-0000-0000-0000-0000000000c1'
+                  from public.finance_transactions where source_draft_id = '70000000-0000-0000-0000-0000000000d2'), 'Despesa do assistente cai na conta, projeto e categoria certos');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

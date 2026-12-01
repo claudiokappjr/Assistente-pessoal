@@ -22,7 +22,21 @@ const KINDS: Record<string, string[]> = {
   memorias: ['nota', 'ideia', 'acontecimento'],
 }
 
-function systemPrompt(modules: { key: string; name: string }[], today: string) {
+interface FinNames { contas: string[]; despesa: string[]; receita: string[]; projetos: string[] }
+
+function finSection(f: FinNames | null) {
+  if (!f) return ''
+  const list = (xs: string[]) => (xs.length ? xs.map((x) => `"${x}"`).join(', ') : '(nenhuma cadastrada)')
+  return `
+
+Cadastros de finanças desta pessoa (use o nome EXATO, copiado da lista; se nenhum combinar com segurança, deixe o campo de fora — nunca invente nome):
+- conta (de onde saiu ou entrou o dinheiro; ex.: Pix pelo Mercado Pago → a conta do Mercado Pago; cartão → a conta de cartão): ${list(f.contas)}
+- categoria de despesa: ${list(f.despesa)}
+- categoria de receita: ${list(f.receita)}
+- projeto (quando o texto ou o comprovante citar um projeto, obra, imóvel ou cliente da lista): ${list(f.projetos)}`
+}
+
+function systemPrompt(modules: { key: string; name: string }[], today: string, fin: FinNames | null = null) {
   const list = modules.map((m) => `- ${m.key} (${m.name}): ${KINDS[m.key]?.join(', ') ?? ''}`).join('\n')
   return `Você é o organizador de um aplicativo pessoal brasileiro. Sua única função é transformar mensagens do usuário em registros estruturados para os módulos do app. Você não é um assistente de conversa geral.
 
@@ -44,7 +58,7 @@ Regras:
 10. Fotos: se vier uma imagem, registre o que ela mostra. Prato de comida = refeição com os alimentos visíveis (porções estimadas). Nota fiscal, cupom, boleto ou comprovante = despesa com valor, data, estabelecimento e forma de pagamento se aparecerem. Print de relógio/app de treino = treino com atividade, duração e distância. Balança = peso. Se a foto não mostrar nada para registrar, intent "indefinido" e explique em "reply". Use a legenda, se houver, como contexto.
 
 Em "fields", informe pares campo/valor (valor sempre como texto). Campos sugeridos (use os que se aplicam):
-- financas: valor_centavos, data, descricao, categoria, forma_pagamento, vencimento, parcelas
+- financas: valor_centavos, data, descricao, categoria, conta, projeto, forma_pagamento, vencimento, parcelas
 - exercicios: atividade, duracao_min, series, repeticoes, carga_kg, distancia_km, data
 - agenda: titulo, data, horario, duracao_min, local, com_quem
 - saude: descricao, intensidade (1-10), medicamento, dose, data, horario; consulta: especialidade, profissional, local
@@ -52,7 +66,7 @@ Em "fields", informe pares campo/valor (valor sempre como texto). Campos sugerid
 - psicanalise: relato, emocoes, data
 - nutricao: refeicao, alimentos, quantidade_ml, data, horario
 - ciclo: data_inicio, fluxo, sintomas, intensidade; duracao_ciclo (quando a pessoa diz quantos dias o ciclo dela costuma durar): duracao_dias
-- memorias: texto, tags`
+- memorias: texto, tags${finSection(fin)}`
 }
 
 // Saída estruturada (output_config.format). Regras do formato: todo objeto
@@ -219,7 +233,21 @@ export async function processMessage(
   const when = sent && !Number.isNaN(sent.getTime()) && sent.getTime() <= Date.now() + 60000 && Date.now() - sent.getTime() < 7 * 86400000 ? sent : new Date()
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'long' }).format(when)
   try {
-    const system = systemPrompt(modules, today)
+    // Nomes de contas, categorias e projetos da pessoa, para o registro cair no lugar certo.
+    let fin: FinNames | null = null
+    if (enabled.has('financas')) {
+      const [a, c, p] = await Promise.all([
+        admin.from('fin_accounts').select('name').eq('owner_id', user.id).eq('archived', false).limit(80),
+        admin.from('fin_categories').select('name, kind').eq('owner_id', user.id).eq('archived', false).is('merged_into', null).limit(200),
+        admin.from('fin_projects').select('name').eq('owner_id', user.id).in('status', ['ativo', 'pausado']).limit(60),
+      ])
+      const cats = (c.data ?? []) as { name: string; kind: string }[]
+      fin = {
+        contas: (a.data ?? []).map((x) => x.name), projetos: (p.data ?? []).map((x) => x.name),
+        despesa: cats.filter((x) => x.kind === 'despesa').map((x) => x.name), receita: cats.filter((x) => x.kind === 'receita').map((x) => x.name),
+      }
+    }
+    const system = systemPrompt(modules, today, fin)
     const first = await callClaude(apiKey, MODEL, system, text, opts.image)
     let result = first.result
     let usedModel = MODEL
