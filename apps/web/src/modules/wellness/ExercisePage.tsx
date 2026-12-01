@@ -10,6 +10,7 @@ import { PendingDrafts } from '../../components/PendingDrafts'
 import { BarChart, CumulativeChart, Ring, fmtInt, useCountUp, useGoals, useShown } from './charts'
 import { GoalsButton, GoalsModal, PlanCard } from './goals'
 import { WeightCard } from './WeightCard'
+import { HealthProfileCard } from './HealthProfile'
 
 interface ExRow {
   id: string; activity: string; performed_on: string; duration_min: number | null; kcal: number | null; met: number | null
@@ -143,7 +144,8 @@ export function ExercisePage({ ownerId, embedded = false }: { ownerId?: string; 
       {rows === null || goals === undefined ? <Spinner className="size-6" /> : (
         <div className="mb-8 space-y-4">
           <PlanCard goals={g} focus="treino" onEdit={readOnly ? undefined : () => setEditGoals(true)} />
-          <WeightCard owner={owner} readOnly={readOnly} compact />
+          <HealthProfileCard owner={owner} readOnly={readOnly} compact />
+<WeightCard owner={owner} readOnly={readOnly} compact />
           {!g?.exercise_minutes_month && !g?.exercise_kcal_month && !g?.exercise_days_month && !readOnly && (
             <button onClick={() => setEditGoals(true)} className="flex w-full items-center gap-2 rounded-2xl border border-dashed border-brand-300 p-3 text-left text-sm text-brand-800 dark:border-brand-800 dark:text-brand-200">
               <Sparkles className="size-4 shrink-0" /> Informe idade, peso, altura e objetivo: o sistema calcula sua meta de treino do mês e o plano semanal.

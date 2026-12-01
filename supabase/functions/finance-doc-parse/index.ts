@@ -4,6 +4,7 @@
 // Só devolve os dados lidos; o app mostra para o usuário conferir antes de salvar.
 // O arquivo é apagado depois da leitura.
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { logUsage, pdfLimitMessage, pdfQuota } from '../_shared/usage.ts'
 
 const MODEL = Deno.env.get('FINANCE_DOC_MODEL') ?? 'claude-sonnet-5-5'
 const BUCKET = 'finance-files'
@@ -137,6 +138,8 @@ Deno.serve(async (req) => {
   if (!path.startsWith(`${user.id}/`) || path.includes('..') || !path.toLowerCase().endsWith('.pdf')) return json({ error: 'Arquivo inválido' }, 403)
   const apiKey = Deno.env.get('ANTHROPIC_API_KEY')
   if (!apiKey) return json({ error: 'IA não configurada' }, 503)
+  const quota = await pdfQuota(db, user.id)
+  if (!quota.allowed) return json({ error: pdfLimitMessage(quota), limit_reached: true }, 429)
 
   const { data: file, error: dlErr } = await db.storage.from(BUCKET).download(path)
   if (dlErr || !file) return json({ error: 'Arquivo não encontrado. Envie de novo.' }, 404)
@@ -158,6 +161,7 @@ Deno.serve(async (req) => {
   })
   const body = await res.json()
   await cleanup()
+  await logUsage(db, user.id, 'finance-doc-parse', MODEL, body?.usage)
   if (!res.ok) { console.error('finance-doc-parse', res.status, body?.error?.message); return json({ error: 'Não consegui ler o arquivo agora. Tente de novo em instantes.' }, 502) }
   let out
   try { out = JSON.parse(body.content?.find((c: { type: string }) => c.type === 'text')?.text ?? '') } catch { return json({ error: 'Não consegui entender o arquivo.' }, 502) }

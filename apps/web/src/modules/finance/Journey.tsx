@@ -1,4 +1,4 @@
-import { CheckCircle2, ChevronDown, ChevronUp, GraduationCap, HelpCircle, Map as MapIcon } from 'lucide-react'
+import { CheckCircle2, ChevronUp, GraduationCap, HelpCircle, Map as MapIcon } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useGame, type GameStatus } from '../../game/GameProvider'
 import { Tour, type TourStep } from '../../game/Tour'
@@ -38,7 +38,7 @@ export function FinanceJourney({ go }: { go: Go }) {
   const g = useGame()
   const { owner, accounts, assets, readOnly } = useFin()
   const [c, setC] = useState<Counts | null>(null)
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(false)
   const [show, setShow] = useState<'aula' | 'tour' | null>(null)
 
   const load = useCallback(async () => {
@@ -91,17 +91,24 @@ export function FinanceJourney({ go }: { go: Go }) {
   const next = missions.find((m) => !(m.ok || g.hasDone(m.key)))
   return (
     <>
-      <div data-tour="fin-journey" className="card mb-5 !p-0 overflow-hidden">
-        <button className="flex w-full items-center gap-3 bg-lime/70 p-3 text-left dark:bg-lime/20" onClick={() => setOpen(!open)}>
-          <span className="text-3xl">🗺️</span>
-          <span className="min-w-0 flex-1">
-            <span className="block font-display text-lg font-bold text-ink dark:text-white">Sua jornada financeira</span>
-            <span className="mt-1 block h-3 overflow-hidden rounded-full border-2 border-ink bg-white dark:border-black"><span className="block h-full bg-asaas-500 transition-all" style={{ width: `${pct}%` }} /></span>
-          </span>
-          <span className="sticker bg-white text-ink">{done}/{missions.length}</span>
-          {open ? <ChevronUp className="size-5" /> : <ChevronDown className="size-5" />}
-        </button>
-        {open && (
+      {/* Botão pequeno ao lado de "Pelo assistente"; a lista abre por cima. */}
+      <button data-tour="fin-journey" onClick={() => setOpen(true)} className="btn-outline !gap-1.5 !px-3" title="Sua jornada financeira">
+        <span aria-hidden>🗺️</span><span className="hidden sm:inline">Jornada</span>
+        <span className="relative h-2 w-12 overflow-hidden rounded-full bg-stone-200"><span className="absolute inset-y-0 left-0 bg-asaas-500" style={{ width: `${pct}%` }} /></span>
+        <span className="text-xs tabular-nums">{done}/{missions.length}</span>
+      </button>
+      {open && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 p-2 sm:items-start sm:pt-20" onClick={() => setOpen(false)}>
+          <div className="card max-h-[85dvh] w-full max-w-xl overflow-y-auto !p-0" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-3 bg-lime/70 p-3 dark:bg-lime/20">
+              <span className="text-3xl">🗺️</span>
+              <span className="min-w-0 flex-1">
+                <span className="block font-display text-lg font-bold text-ink dark:text-white">Sua jornada financeira</span>
+                <span className="mt-1 block h-3 overflow-hidden rounded-full border-2 border-ink bg-white dark:border-black"><span className="block h-full bg-asaas-500 transition-all" style={{ width: `${pct}%` }} /></span>
+              </span>
+              <span className="sticker bg-white text-ink">{done}/{missions.length}</span>
+              <button aria-label="Fechar" onClick={() => setOpen(false)}><ChevronUp className="size-5" /></button>
+            </div>
           <div className="p-3">
             {next && <p className="mb-2 text-sm">Próximo passo: <b>{next.emoji} {next.title}</b></p>}
             <ul className="grid gap-1.5 sm:grid-cols-2">
@@ -111,19 +118,20 @@ export function FinanceJourney({ go }: { go: Go }) {
                   <li key={m.key} className={`flex items-center gap-2 rounded-2xl border-2 px-2.5 py-2 text-sm ${ok ? 'border-lime bg-lime/15' : 'border-stone-200 dark:border-stone-700'}`}>
                     <span className="text-xl">{m.emoji}</span>
                     <span className={`min-w-0 flex-1 ${ok ? 'text-stone-500 line-through decoration-2' : 'font-semibold'}`}>{m.title}</span>
-                    {ok ? <CheckCircle2 className="size-5 shrink-0 text-emerald-600" /> : <button className="btn-primary shrink-0 !px-2.5 !py-1 text-xs" onClick={m.act}>{m.label}</button>}
+                    {ok ? <CheckCircle2 className="size-5 shrink-0 text-emerald-600" /> : <button className="btn-primary shrink-0 !px-2.5 !py-1 text-xs" onClick={() => { setOpen(false); m.act() }}>{m.label}</button>}
                   </li>
                 )
               })}
             </ul>
             <div className="mt-3 flex flex-wrap gap-2">
-              <button className="btn-outline !py-1.5" onClick={() => setShow('aula')}><GraduationCap className="size-4" /> Aula: como funciona</button>
-              <button className="btn-outline !py-1.5" onClick={() => setShow('tour')}><MapIcon className="size-4" /> Tour pela tela</button>
+              <button className="btn-outline !py-1.5" onClick={() => { setOpen(false); setShow('aula') }}><GraduationCap className="size-4" /> Aula: como funciona</button>
+              <button className="btn-outline !py-1.5" onClick={() => { setOpen(false); setShow('tour') }}><MapIcon className="size-4" /> Tour pela tela</button>
             </div>
             {done === missions.length && <p className="mt-2 text-sm font-bold text-emerald-700">🏁 Jornada completa! Agora é manter: importe o extrato todo mês e concilie.</p>}
           </div>
-        )}
-      </div>
+          </div>
+        </div>
+      )}
       {show === 'aula' && <Tour steps={lessonSteps(go)} onClose={(f) => finish('aula', f)} />}
       {show === 'tour' && <Tour steps={tourSteps(go)} onClose={() => setShow(null)} />}
     </>

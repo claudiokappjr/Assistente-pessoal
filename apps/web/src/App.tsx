@@ -4,7 +4,7 @@ import { RedirectIfAuthed, RequireAuth } from './auth/guards'
 import { AppLayout } from './components/AppLayout'
 import { Alert } from './components/ui'
 import { supabaseConfigured } from './lib/supabase'
-import { AdminAuditPage, AdminCatalogPage, AdminDashboardPage, AdminIntegrationsPage, AdminLinksPage, AdminUsersPage } from './pages/admin/Admin'
+import { AdminAuditPage, AdminDashboardPage, AdminIntegrationsPage, AdminLinksPage, AdminUsersPage } from './pages/admin/Admin'
 import { DashboardPage } from './pages/app/Dashboard'
 import { AssistantPage, InboxPage } from './pages/app/Inbox'
 import { MODULES } from './modules/config'
@@ -25,6 +25,8 @@ import { SettingsPage } from './pages/app/Settings'
 import { BecomeProfessionalPage, ProClientDetailPage, ProClientsPage, ProDashboardPage, ProProfilePage } from './pages/pro/Pro'
 import { ForgotPasswordPage, LoginPage, ResetPasswordPage, SignupPage } from './pages/public/Auth'
 import { LandingPage, LegalPage, ProfessionalsCatalogPage } from './pages/public/Landing'
+import { PricingPage } from './pages/public/Pricing'
+import { AdminPricingPage } from './pages/admin/Pricing'
 import { SharedRecipePage } from './pages/public/SharedRecipe'
 
 
@@ -46,6 +48,7 @@ export default function App() {
           <Route path="/receita/:token" element={<SharedRecipePage />} />
           <Route path="/privacidade" element={<LegalPage kind="privacidade" />} />
           <Route path="/termos" element={<LegalPage kind="termos" />} />
+          <Route path="/precos" element={<PricingPage />} />
           <Route path="/entrar" element={<RedirectIfAuthed><LoginPage /></RedirectIfAuthed>} />
           <Route path="/cadastro" element={<RedirectIfAuthed><SignupPage /></RedirectIfAuthed>} />
           <Route path="/esqueci-a-senha" element={<ForgotPasswordPage />} />
@@ -86,7 +89,7 @@ export default function App() {
             <Route index element={<AdminDashboardPage />} />
             <Route path="usuarios" element={<AdminUsersPage />} />
             <Route path="vinculos" element={<AdminLinksPage />} />
-            <Route path="catalogo" element={<AdminCatalogPage />} />
+            <Route path="catalogo" element={<AdminPricingPage />} />
             <Route path="integracoes" element={<AdminIntegrationsPage />} />
             <Route path="auditoria" element={<AdminAuditPage />} />
           </Route>

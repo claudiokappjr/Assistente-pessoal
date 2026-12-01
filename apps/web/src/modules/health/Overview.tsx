@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { supabase } from '../../lib/supabase'
 import { todayISO } from '../config'
 import { WeightCard } from '../wellness/WeightCard'
+import { HealthProfileCard } from '../wellness/HealthProfile'
 
 const addDays = (iso: string, n: number) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
 const fmt = (n: number) => Math.round(n).toLocaleString('pt-BR')
@@ -47,6 +48,7 @@ export function HealthOverview({ owner, readOnly }: { owner: string; readOnly: b
   return (
     <div className="space-y-4">
       <p className="text-sm text-stone-500">O que você registra em outros módulos aparece aqui junto: peso, alimentação, treinos, remédios e próximas consultas.</p>
+      <HealthProfileCard owner={owner} readOnly={readOnly} />
       <WeightCard owner={owner} readOnly={readOnly} />
       <div className="grid gap-4 md:grid-cols-2">
         <Box icon={Apple} title="Alimentação · 7 dias" to={readOnly ? undefined : '/app/nutricao'}>

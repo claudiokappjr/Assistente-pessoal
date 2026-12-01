@@ -3,7 +3,7 @@ import {
   Pencil, Plus, Share2, ShoppingCart, Sparkles, Target, Trash2, UtensilsCrossed, X,
 }  from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
 import { Alert, EmptyState, PageHeader, Spinner } from '../../components/ui'
 import { errorMessage, supabase } from '../../lib/supabase'
@@ -13,6 +13,7 @@ import { NutritionDashboard } from '../wellness/NutritionDashboard'
 import { useGoals } from '../wellness/charts'
 import { DietPanel, GoalsModal } from '../wellness/goals'
 import { PendingDrafts } from '../../components/PendingDrafts'
+import { SuggestRecipes } from './SuggestRecipes'
 
 // ------------------------------------------------------------------ tipos e rótulos
 export type MealType = 'cafe' | 'lanche' | 'almoco' | 'jantar'
@@ -400,6 +401,7 @@ function RecipesTab({ recipes, reload, readOnly }: { recipes: Recipe[]; reload: 
   const [draft, setDraft] = useState<RecipeDraft | null>(null)
   const [pasting, setPasting] = useState(false)
   const [sharing, setSharing] = useState<Recipe | null>(null)
+  const [suggesting, setSuggesting] = useState(false)
   const [error, setError] = useState('')
   const shown = recipes.filter((r) => filter === 'todas' || r.meal_types.includes(filter))
 
@@ -420,8 +422,9 @@ function RecipesTab({ recipes, reload, readOnly }: { recipes: Recipe[]; reload: 
         </div>
         {!readOnly && (
           <div className="flex gap-2">
+            <button className="btn-primary" onClick={() => setSuggesting(true)}><Sparkles className="size-4" /> Sugestões saudáveis</button>
             <button className="btn-outline" onClick={() => setPasting(true)}><ClipboardPaste className="size-4" /> Colar receita</button>
-            <button className="btn-primary" onClick={() => { setDraft(null); setEditing('new') }}><Plus className="size-4" /> Nova</button>
+            <button className="btn-outline" onClick={() => { setDraft(null); setEditing('new') }}><Plus className="size-4" /> Nova</button>
           </div>
         )}
       </div>
@@ -468,6 +471,7 @@ function RecipesTab({ recipes, reload, readOnly }: { recipes: Recipe[]; reload: 
       {editing && <RecipeForm initial={editing === 'new' ? null : editing} draft={editing === 'new' ? draft : null} onClose={() => { setEditing(null); setDraft(null) }} onSaved={() => { setEditing(null); setDraft(null); reload() }} />}
       {pasting && <PasteRecipe onClose={() => setPasting(false)} onParsed={(d) => { setPasting(false); setDraft(d); setEditing('new') }} />}
       {sharing && <ShareRecipe recipe={sharing} onClose={() => setSharing(null)} onChanged={reload} />}
+      {suggesting && <SuggestRecipes onClose={() => setSuggesting(false)} onSaved={reload} />}
     </div>
   )
 }
@@ -720,6 +724,7 @@ export function NutritionPage({ ownerId, embedded = false }: { ownerId?: string;
   const { session } = useAuth()
   const owner = ownerId ?? session!.user.id
   const readOnly = owner !== session?.user.id
+  const nav = useNavigate()
   const [tab, setTab] = useState<Tab>(() => (new URLSearchParams(location.search).get('aba') as Tab) || 'registros')
   const { recipes, loadRecipes } = useNutrition(owner)
   const week = useWeek(owner)
@@ -736,7 +741,7 @@ export function NutritionPage({ ownerId, embedded = false }: { ownerId?: string;
       {!readOnly && <PendingDrafts moduleKey="nutricao" moduleName="Nutrição" onDecided={() => setRefreshKey((k) => k + 1)} />}
       <div className="mb-5 grid grid-cols-5 gap-1 rounded-xl bg-stone-200/60 p-1 dark:bg-stone-800">
         {TABS.map((t) => (
-          <button key={t.key} onClick={() => setTab(t.key)}
+          <button key={t.key} onClick={() => { setTab(t.key); if (!embedded) nav({ search: `?aba=${t.key}` }, { replace: true }) }}
             className={`flex flex-col items-center gap-0.5 rounded-lg px-1 py-2 text-xs font-medium transition sm:flex-row sm:justify-center sm:gap-1.5 sm:text-sm ${tab === t.key ? 'bg-white text-stone-900 shadow-sm dark:bg-stone-950 dark:text-stone-50' : 'text-stone-600 dark:text-stone-400'}`}>
             <t.icon className="size-4" /> {t.label}
           </button>

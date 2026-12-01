@@ -396,9 +396,8 @@ function Inner({ embedded }: { embedded: boolean }) {
   const [rk, setRk] = useState(0)
   return (
     <div>
-      {!embedded && <PageHeader title="Finanças" subtitle="Contas, conciliação do extrato, patrimônio, projetos e dívidas." actions={!readOnly && <Link to="/app/assistente" className="btn-outline"><Sparkles className="size-4" /> Pelo assistente</Link>} />}
+      {!embedded && <PageHeader title="Finanças" subtitle="Contas, conciliação do extrato, patrimônio, projetos e dívidas." actions={!readOnly && <div className="flex flex-wrap gap-2"><FinanceJourney go={goWith} /><Link to="/app/assistente" className="btn-outline"><Sparkles className="size-4" /> Pelo assistente</Link></div>} />}
       {!embedded && !readOnly && <PendingDrafts moduleKey="financas" moduleName="Finanças" onDecided={() => setRk((k) => k + 1)} />}
-      {!embedded && <FinanceJourney go={goWith} />}
       <div data-tour="fin-tabs" className="-mx-1 mb-5 flex gap-1.5 overflow-x-auto px-1 pb-2 pt-0.5">
         {TABS.map((t) => (
           <button key={t.key} data-tour={`fin-tab-${t.key}`} onClick={() => go(t.key)} className={`flex shrink-0 items-center gap-1.5 rounded-2xl border-2 px-3 py-2 text-sm font-bold transition ${tab === t.key ? 'border-ink bg-brand-500 text-white shadow-[2px_2px_0_0_var(--color-ink)]' : 'border-stone-200 bg-white text-stone-600 hover:border-brand-300 dark:border-stone-700 dark:bg-[#211a3d] dark:text-stone-300'}`}><t.icon className="size-4" />{t.label}</button>

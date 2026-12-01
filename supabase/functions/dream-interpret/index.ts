@@ -4,6 +4,10 @@
 // A leitura é uma HIPÓTESE para reflexão (não é diagnóstico). Fica em dream_ai_readings,
 // visível ao profissional autorizado; o paciente só vê quando o profissional libera.
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { logUsage, type Usage } from '../_shared/usage.ts'
+
+// Tokens da última chamada (para o registro de custo).
+let lastUsage: Usage | null = null
 
 const MODEL = Deno.env.get('DREAM_MODEL') ?? 'claude-sonnet-5-5'
 
@@ -57,6 +61,7 @@ async function claude(text: string) {
     body: JSON.stringify({ model: MODEL, max_tokens: 2500, system: SYSTEM, output_config: { format: { type: 'json_schema', schema: SCHEMA } }, messages: [{ role: 'user', content: text }] }),
   })
   const body = await res.json()
+  lastUsage = body?.usage ?? null
   if (!res.ok) throw new Error(`Claude ${res.status}: ${body?.error?.message ?? ''}`)
   return JSON.parse(body.content?.find((c: { type: string }) => c.type === 'text')?.text ?? '{}')
 }
@@ -99,6 +104,7 @@ Deno.serve(async (req) => {
       row.themes?.length && `Motivos que a pessoa marcou: ${row.themes.join(', ')}`,
       row.emotions?.length && `Emoções que a pessoa marcou: ${row.emotions.join(', ')}`].filter(Boolean).join('\n\n')
     const out = await claude(text)
+    await logUsage(db, row.owner_id, 'dream-interpret', MODEL, lastUsage)
     // O que a pessoa marcou é mantido; a IA só acrescenta.
     const upd = {
       themes: [...new Set([...(row.themes ?? []), ...clean(out.themes, 5)])],

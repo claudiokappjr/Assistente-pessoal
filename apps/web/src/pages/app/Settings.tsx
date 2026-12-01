@@ -2,6 +2,7 @@ import { Download, KeyRound, MessageCircle, ScrollText, Trash2, User } from 'luc
 import { useEffect, useState, type FormEvent } from 'react'
 import { useAuth } from '../../auth/AuthProvider'
 import { Alert, EmptyState, PageHeader, Spinner } from '../../components/ui'
+import { MySubscriptionCard } from '../../components/MyPlan'
 import { formatDateTime, formatPhone, toE164 } from '../../lib/format'
 import { errorMessage, supabase } from '../../lib/supabase'
 import type { AuditLog, WhatsappIdentity } from '../../lib/types'
@@ -18,6 +19,7 @@ export function SettingsPage() {
     <div className="space-y-8">
       <PageHeader title="Configurações" subtitle="Seu perfil, canais e privacidade." />
       <ProfileSection />
+      <MySubscriptionCard />
       <PasswordSection />
       <WhatsappSection />
       <PrivacySection />

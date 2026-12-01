@@ -2,6 +2,7 @@
 // A IA só escolhe entre as categorias da pessoa e só quando tem certeza; senão deixa em branco.
 // Nada é conciliado aqui: a sugestão vai como rascunho na linha, para a pessoa conferir.
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { logUsage } from '../_shared/usage.ts'
 
 const MODEL = Deno.env.get('FIN_SUGGEST_MODEL') ?? 'claude-haiku-5-5'
 const MIN_CONFIDENCE = 0.85
@@ -74,6 +75,7 @@ Deno.serve(async (req) => {
     }),
   })
   const body = await res.json()
+  await logUsage(db, user.id, 'fin-suggest-categories', MODEL, body?.usage)
   if (!res.ok) { console.error('fin-suggest', res.status, body?.error?.message); return json({ suggested: 0 }) }
   let out: { items: { n: number; category: string; confidence: number }[] }
   try { out = JSON.parse(body.content?.find((c: { type: string }) => c.type === 'text')?.text ?? '') } catch { return json({ suggested: 0 }) }

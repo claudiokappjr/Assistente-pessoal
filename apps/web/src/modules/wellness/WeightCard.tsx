@@ -59,10 +59,10 @@ export function WeightCard({ owner, readOnly, compact = false }: { owner: string
         </div>
       ) : <p className="mt-2 text-sm text-stone-500">{readOnly ? 'Nenhum peso registrado.' : 'Registre seu peso: ele vale para Saúde, Nutrição e Exercícios (e entra nas contas de calorias).'}</p>}
       {adding && (
-        <div className="mt-3 grid grid-cols-[1fr_1fr_auto] items-end gap-2">
-          <label className="block"><span className="text-xs text-stone-500">Peso (kg)</span><input className="input mt-1" inputMode="decimal" autoFocus value={val} onChange={(e) => setVal(e.target.value)} placeholder="ex.: 72,5" onKeyDown={(e) => { if (e.key === 'Enter') void save() }} /></label>
-          <label className="block"><span className="text-xs text-stone-500">Data</span><input type="date" className="input mt-1" value={day} max={todayISO()} onChange={(e) => setDay(e.target.value)} /></label>
-          <div className="flex gap-1"><button className="btn-ghost !px-2 text-xs" onClick={() => { setAdding(false); setErr('') }}>Cancelar</button><button className="btn-primary !px-3 text-xs" onClick={() => void save()}>Salvar</button></div>
+        <div className="mt-3 grid grid-cols-2 items-end gap-2">
+          <label className="block"><span className="text-xs text-stone-500">Peso (kg)</span><input className="input mt-1 min-w-0" inputMode="decimal" autoFocus value={val} onChange={(e) => setVal(e.target.value.replace(/[^\d,.]/g, ''))} placeholder="ex.: 72,5" onKeyDown={(e) => { if (e.key === 'Enter') void save() }} /></label>
+          <label className="block"><span className="text-xs text-stone-500">Data</span><input type="date" className="input mt-1 min-w-0" value={day} max={todayISO()} onChange={(e) => setDay(e.target.value)} /></label>
+          <div className="col-span-2 flex justify-end gap-2"><button className="btn-ghost !px-3 text-sm" onClick={() => { setAdding(false); setErr('') }}>Cancelar</button><button className="btn-primary !px-4 text-sm" onClick={() => void save()}>Salvar peso</button></div>
         </div>
       )}
       {err && <p className="mt-1 text-xs text-rose-600">{err}</p>}

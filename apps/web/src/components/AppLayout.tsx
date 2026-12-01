@@ -6,6 +6,8 @@ import {
 import { UpdateButton } from './UpdateButton'
 import { GameChip, GameProvider } from '../game/GameProvider'
 import { GuideTab } from '../game/GuideTab'
+import { PlanBanner } from './MyPlan'
+import { BasicsPrompt } from '../modules/wellness/HealthProfile'
 import { useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
@@ -49,7 +51,7 @@ const NAV: Record<Area, Item[]> = {
     { to: '/admin', label: 'Indicadores', icon: BarChart3, end: true },
     { to: '/admin/usuarios', label: 'Usuários', icon: Users },
     { to: '/admin/vinculos', label: 'Vínculos', icon: Link2 },
-    { to: '/admin/catalogo', label: 'Planos e preços', icon: Briefcase },
+    { to: '/admin/catalogo', label: 'Planos e custos', icon: Briefcase },
     { to: '/admin/integracoes', label: 'Integrações', icon: MessageCircle },
     { to: '/admin/auditoria', label: 'Auditoria', icon: ScrollText },
   ],
@@ -177,6 +179,8 @@ export function AppLayout({ area }: { area: Area }) {
               <span aria-hidden>→</span>
             </NavLink>
           )}
+          {area === 'app' && accountLoaded && hasActiveSubscription && <PlanBanner />}
+          {area === 'app' && accountLoaded && hasActiveSubscription && <BasicsPrompt />}
           {area === 'app' && accountLoaded && !hasActiveSubscription && !OPEN_WITHOUT_PLAN.includes(location.pathname)
             ? <PendingSubscription subscriptions={subscriptions} />
             : <Outlet />}

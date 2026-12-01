@@ -3,6 +3,10 @@
 // app (usuário logado, dono do registro) no botão "Recalcular".
 // Valores são ESTIMATIVAS e ficam marcados assim no app.
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { logUsage, type Usage } from '../_shared/usage.ts'
+
+// Tokens da última chamada (para o registro de custo).
+let lastUsage: Usage | null = null
 
 const MODEL = Deno.env.get('NUTRITION_MODEL') ?? 'claude-haiku-5-5'
 const DEFAULT_WEIGHT = 70
@@ -57,6 +61,7 @@ async function claude(system: string, schema: unknown, text: string) {
     body: JSON.stringify({ model: MODEL, max_tokens: 2000, system, output_config: { format: { type: 'json_schema', schema } }, messages: [{ role: 'user', content: text }] }),
   })
   const body = await res.json()
+  lastUsage = body?.usage ?? null
   if (!res.ok) throw new Error(`Claude ${res.status}: ${body?.error?.message ?? ''}`)
   return JSON.parse(body.content?.find((c: { type: string }) => c.type === 'text')?.text ?? '{}')
 }
@@ -97,6 +102,7 @@ Deno.serve(async (req) => {
       const desc = [row.meal && `Refeição: ${row.meal}`, row.items?.length && `Alimentos: ${row.items.join(', ')}`, row.notes && `Observações: ${row.notes}`].filter(Boolean).join('\n')
       if (!desc) return json({ skipped: true })
       const out = await claude(FOOD_SYSTEM, FOOD_SCHEMA, desc)
+      await logUsage(db, row.owner_id, 'nutrition-estimate', MODEL, lastUsage)
       const items = (out.items ?? []).map((i: Record<string, number | string>) => ({
         name: String(i.name), portion: String(i.portion ?? ''), grams: r1(Number(i.grams)),
         kcal: r1(Number(i.kcal)), protein_g: r1(Number(i.protein_g)), carbs_g: r1(Number(i.carbs_g)), fat_g: r1(Number(i.fat_g)), fiber_g: r1(Number(i.fiber_g)),
@@ -117,6 +123,7 @@ Deno.serve(async (req) => {
       row.distance_km && `Distância: ${row.distance_km} km`, row.load_kg && `Carga: ${row.load_kg} kg`, row.sets && `Séries: ${row.sets}`,
       row.reps && `Repetições: ${row.reps}`, row.notes && `Observações: ${row.notes}`].filter(Boolean).join('\n')
     const out = await claude(EX_SYSTEM, EX_SCHEMA, desc)
+    await logUsage(db, row.owner_id, 'exercise-estimate', MODEL, lastUsage)
     const met = Math.min(20, Math.max(1, Number(out.met) || 3.5))
     // Gasto = MET × peso (kg) × horas
     const upd = { met: r1(met), kcal: r1(met * weight * (row.duration_min / 60)), intensity: row.intensity ?? out.intensity ?? null, kcal_status: 'estimado' }

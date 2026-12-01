@@ -14,7 +14,8 @@ interface Step {
   label?: string
   check?: { table: string; col?: string; eq?: [string, string]; not?: [string, string] }
 }
-interface Guide { key: string; title: string; emoji: string; lesson: TourStep[]; steps: Step[] }
+interface TabGuide { title: string; emoji?: string; lesson: TourStep[]; steps?: Step[] }
+interface Guide { key: string; title: string; emoji: string; lesson: TourStep[]; steps: Step[]; tabs?: Record<string, TabGuide> }
 
 const own = (table: string, eq?: [string, string]): Step['check'] => ({ table, eq })
 
@@ -48,7 +49,26 @@ const GUIDES: { prefix: string; end?: boolean; guide: Guide }[] = [
     { emoji: '🧠', title: 'Ensinar uma regra (marque "Lembrar")', to: '/app/financas?aba=conciliacao', label: 'Ir', check: own('fin_rules') },
     { emoji: '📅', title: 'Lançar algo a receber ou a pagar', to: '/app/financas?aba=receber&novo=1', label: 'Lançar', check: own('finance_transactions', ['status', 'previsto']) },
     { emoji: '🏡', title: 'Cadastrar um bem no patrimônio', to: '/app/financas?aba=patrimonio', label: 'Cadastrar', check: own('fin_assets') },
-  ] } },
+  ], tabs: {
+    resumo: { title: 'Resumo', emoji: '📊', lesson: [{ emoji: '📊', title: 'O retrato do mês', body: 'Quanto entrou, quanto saiu e para onde foi, por categoria e projeto. Só aparece aqui o que já foi conciliado.' }] },
+    extrato: { title: 'Extrato', emoji: '📄', lesson: [{ emoji: '📄', title: 'Tudo que aconteceu', body: 'Lista de todos os lançamentos conciliados, com o saldo de cada conta na data. Use a busca e os filtros para achar algo.' }] },
+    conciliacao: { title: 'Conciliação', emoji: '🧩', lesson: [
+      { emoji: '📥', title: '1. Importe o extrato', body: 'Toque em "Importar" e escolha o PDF ou OFX do banco. Na primeira vez a conta é criada sozinha com agência, número e saldo inicial.' },
+      { emoji: '🧩', title: '2. Diga o que é cada linha', body: 'Escolha a categoria (ou transferência, ou conta a receber). Pode dividir uma linha em partes, como capital + juros.' },
+      { emoji: '🧠', title: '3. Ensine o app', body: 'Marque "Lembrar": nos próximos extratos as linhas parecidas já vêm preenchidas.' },
+    ], steps: [
+      { emoji: '📥', title: 'Importar um extrato', to: '/app/financas?aba=conciliacao&importar=1', label: 'Importar', check: own('fin_imports') },
+      { emoji: '🧩', title: 'Conciliar o primeiro lançamento', check: own('fin_statement_lines', ['status', 'conciliado']) },
+      { emoji: '🧠', title: 'Criar uma regra (marcar "Lembrar")', check: own('fin_rules') },
+    ] },
+    receber: { title: 'A receber / pagar', emoji: '📅', lesson: [{ emoji: '📅', title: 'O que ainda vai acontecer', body: 'Lance o que vai receber ou pagar (pode parcelar). Quando o dinheiro cair no extrato, a conciliação liga sozinha e dá baixa.' }],
+      steps: [{ emoji: '📅', title: 'Lançar algo a receber ou a pagar', to: '/app/financas?aba=receber&novo=1', label: 'Lançar', check: own('finance_transactions', ['status', 'previsto']) }] },
+    patrimonio: { title: 'Patrimônio', emoji: '🏡', lesson: [{ emoji: '🏡', title: 'Tudo que você tem', body: 'Imóveis, veículos, investimentos e empresas, agrupados por tipo. Dá para importar da declaração do Imposto de Renda.' }],
+      steps: [{ emoji: '🏡', title: 'Cadastrar um bem', check: own('fin_assets') }] },
+    projetos: { title: 'Projetos', emoji: '🗂️', lesson: [{ emoji: '🗂️', title: 'Separe por objetivo', body: 'Reforma, viagem, fazenda… Marque o projeto na conciliação e veja quanto cada um custou.' }] },
+    dividas: { title: 'Dívidas', emoji: '🏦', lesson: [{ emoji: '🏦', title: 'O que você deve', body: 'Financiamentos, empréstimos e cartões, com saldo devedor. Na conciliação, divida a parcela em capital e juros.' }] },
+    cadastros: { title: 'Contas e categorias', emoji: '⚙️', lesson: [{ emoji: '⚙️', title: 'Cadastros', body: 'Contas bancárias, categorias, bancos e pagadores. Categorias repetidas podem ser juntadas em uma só.' }] },
+  } } },
   { prefix: '/app/saude', guide: { key: 'saude', title: 'Saúde e Medicina', emoji: '🩺', lesson: [
     { emoji: '🩺', title: 'Sua saúde num lugar só', body: 'Registre sintomas, pressão, glicemia, sono, medicamentos, exames e consultas. Tudo fica com data e vira gráfico.' },
     { emoji: '🔗', title: 'Conversa com os outros módulos', body: 'O peso é um só para Saúde, Nutrição e Exercícios. A aba Resumo junta alimentação, treinos, remédios e próximas consultas. Retorno marcado numa consulta vira compromisso na Agenda.' },
@@ -57,8 +77,20 @@ const GUIDES: { prefix: string; end?: boolean; guide: Guide }[] = [
     { emoji: '⚖️', title: 'Registrar seu peso', to: '/app/saude?aba=resumo', label: 'Registrar', check: own('body_weights') },
     { emoji: '📝', title: 'Fazer o primeiro registro no diário', to: '/app/saude?aba=diario', check: own('health_entries') },
     { emoji: '💊', title: 'Cadastrar um medicamento em uso', to: '/app/saude', check: own('medications') },
-    { emoji: '🧪', title: 'Guardar um exame', to: '/app/saude', check: own('lab_exams') },
-  ] } },
+    { emoji: '🧪', title: 'Guardar um exame', to: '/app/saude?aba=exames', check: own('lab_exams') },
+  ], tabs: {
+    resumo: { title: 'Resumo', emoji: '🩺', lesson: [{ emoji: '🩺', title: 'Tudo junto', body: 'Sua anamnese (vale para todos os módulos), o peso e um resumo da alimentação, treinos, remédios e próximas consultas.' }],
+      steps: [{ emoji: '📋', title: 'Preencher a anamnese', check: own('health_profile') }, { emoji: '⚖️', title: 'Registrar o peso', check: own('body_weights') }] },
+    exames: { title: 'Exames', emoji: '🧪', lesson: [{ emoji: '🧪', title: 'Mande a foto ou o PDF', body: 'O app lê os resultados, guarda cada valor e mostra a evolução em gráfico. Confira sempre com o laudo.' }],
+      steps: [{ emoji: '🧪', title: 'Enviar o primeiro exame', check: own('lab_exams') }] },
+    medicamentos: { title: 'Remédios', emoji: '💊', lesson: [{ emoji: '💊', title: 'O que você toma', body: 'Cadastre remédios em uso, ou mande a foto da receita para preencher sozinho.' }],
+      steps: [{ emoji: '💊', title: 'Cadastrar um remédio', check: own('medications') }] },
+    consultas: { title: 'Consultas', emoji: '🩻', lesson: [{ emoji: '🩻', title: 'Histórico de consultas', body: 'Anote cada consulta e a conduta. Se marcar a data de retorno, ela vai sozinha para a Agenda.' }],
+      steps: [{ emoji: '🩻', title: 'Registrar uma consulta', check: own('consultations') }] },
+    especialidades: { title: 'Especialidades', emoji: '📏', lesson: [{ emoji: '📏', title: 'Escalas', body: 'Questionários e medidas de cada especialidade, para acompanhar a evolução.' }] },
+    diario: { title: 'Diário', emoji: '📝', lesson: [{ emoji: '📝', title: 'Sintomas do dia a dia', body: 'Dor, febre, pressão, sono… Anote com intensidade de 0 a 10 para ver padrões.' }],
+      steps: [{ emoji: '📝', title: 'Fazer um registro no diário', check: own('health_entries') }] },
+  } } },
   { prefix: '/app/psicanalise', guide: { key: 'psico', title: 'Psicologia e Psicanálise', emoji: '🌙', lesson: [
     { emoji: '🌙', title: 'Diário de sonhos e sentimentos', body: 'Anote sonhos, emoções e pensamentos assim que acordar ou quando algo marcar seu dia. Quanto mais cedo, mais detalhes.' },
     { emoji: '🔒', title: 'Privado', body: 'Só você vê. Se fizer terapia, pode liberar a leitura para o seu profissional.' },
@@ -71,8 +103,18 @@ const GUIDES: { prefix: string; end?: boolean; guide: Guide }[] = [
   ], steps: [
     { emoji: '🎯', title: 'Definir suas metas', to: '/app/nutricao', check: own('wellness_goals') },
     { emoji: '🍽️', title: 'Registrar a primeira refeição', to: '/app/nutricao', check: own('food_logs') },
-    { emoji: '📖', title: 'Salvar uma receita', to: '/app/nutricao', check: own('recipes') },
-  ] } },
+    { emoji: '📖', title: 'Salvar uma receita', to: '/app/nutricao?aba=receitas', check: own('recipes') },
+  ], tabs: {
+    registros: { title: 'Registros', emoji: '🍽️', lesson: [{ emoji: '🍽️', title: 'O que comeu hoje', body: 'Registre aqui ou no WhatsApp ("almocei arroz, feijão e frango"). As calorias são estimadas sozinhas.' }],
+      steps: [{ emoji: '🍽️', title: 'Registrar uma refeição', check: own('food_logs') }] },
+    dieta: { title: 'Dieta', emoji: '🎯', lesson: [{ emoji: '🎯', title: 'Metas e cardápio', body: 'Defina o objetivo e o app calcula as metas. Peça um cardápio de exemplo que respeita sua anamnese.' }],
+      steps: [{ emoji: '🎯', title: 'Definir as metas', check: own('wellness_goals') }] },
+    receitas: { title: 'Receitas', emoji: '📖', lesson: [{ emoji: '✨', title: 'Sugestões saudáveis', body: 'Toque em "Sugestões saudáveis", escolha manhã, almoço, tarde ou noite, marque as que gostar e monte a semana com um toque.' }],
+      steps: [{ emoji: '📖', title: 'Salvar a primeira receita', check: own('recipes') }] },
+    semana: { title: 'Semana', emoji: '🗓️', lesson: [{ emoji: '🗓️', title: 'Cardápio da semana', body: 'Coloque receitas em cada refeição dos dias. Depois é só marcar "comi" que vira registro.' }],
+      steps: [{ emoji: '🗓️', title: 'Pôr uma receita na semana', check: own('meal_plan_items') }] },
+    compras: { title: 'Compras', emoji: '🛒', lesson: [{ emoji: '🛒', title: 'Lista automática', body: 'A lista de compras é montada com os ingredientes das receitas da semana.' }] },
+  } } },
   { prefix: '/app/exercicios', guide: { key: 'exercicios', title: 'Exercícios', emoji: '🏋️', lesson: [
     { emoji: '🏋️', title: 'Seus treinos', body: 'Registre o que treinou, por quanto tempo e a intensidade. A semana vira gráfico e as calorias gastas entram no saldo da Nutrição.' },
   ], steps: [
@@ -134,7 +176,14 @@ const GUIDES: { prefix: string; end?: boolean; guide: Guide }[] = [
   ] } },
 ]
 
-function guideFor(path: string): Guide | null {
+function guideFor(path: string, aba: string | null): Guide | null {
+  const g = baseGuide(path)
+  const t = g && aba ? g.tabs?.[aba] : undefined
+  if (!g || !t) return g
+  return { ...g, key: `${g.key}.${aba}`, title: `${g.title} · ${t.title}`, emoji: t.emoji ?? g.emoji, lesson: t.lesson, steps: t.steps ?? g.steps }
+}
+
+function baseGuide(path: string): Guide | null {
   let best: { prefix: string; guide: Guide } | null = null
   for (const g of GUIDES) {
     const hit = g.end ? path === g.prefix || path === `${g.prefix}/` : path === g.prefix || path.startsWith(`${g.prefix}/`)
@@ -149,7 +198,8 @@ export function GuideTab() {
   const loc = useLocation()
   const nav = useNavigate()
   const g = useGame()
-  const guide = useMemo(() => guideFor(loc.pathname), [loc.pathname])
+  const aba = new URLSearchParams(loc.search).get('aba')
+  const guide = useMemo(() => guideFor(loc.pathname, aba), [loc.pathname, aba])
   const [open, setOpen] = useState(false)
   const [lesson, setLesson] = useState(false)
   const [done, setDone] = useState<boolean[] | null>(null)
@@ -172,7 +222,7 @@ export function GuideTab() {
 
   // Primeira visita a um menu: a aula abre sozinha uma vez.
   useEffect(() => {
-    if (guide && g?.status && !g.status.tours.includes(`guia.${guide.key}`) && guide.key !== 'financas_guia') setLesson(true)
+    if (guide && g?.status && !guide.key.includes('.') && !g.status.tours.includes(`guia.${guide.key}`) && guide.key !== 'financas_guia') setLesson(true)
   }, [guide, g?.status])
 
   if (!guide || !uid) return null

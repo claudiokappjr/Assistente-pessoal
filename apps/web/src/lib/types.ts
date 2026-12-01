@@ -43,6 +43,9 @@ export interface Plan {
   limits: Record<string, number>
   is_active: boolean
   sort_order: number
+  published?: boolean
+  internal?: boolean
+  description?: string | null
 }
 
 export const STATUS_LABEL: Record<SubscriptionStatus, string> = {

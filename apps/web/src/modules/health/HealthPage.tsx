@@ -3,7 +3,7 @@ import {
   Sparkles, Stethoscope, Trash2, Upload, X,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
 import { Alert, EmptyState, PageHeader, Spinner } from '../../components/ui'
 import { errorMessage, supabase } from '../../lib/supabase'
@@ -1105,6 +1105,7 @@ export function HealthPage({ ownerId, embedded = false }: { ownerId?: string; em
   const owner = ownerId ?? session!.user.id
   const readOnly = owner !== session?.user.id
   const loc = useLocation()
+  const nav = useNavigate()
   const [tab, setTab] = useState<Tab>(() => (new URLSearchParams(loc.search).get('aba') as Tab) || 'resumo')
   useEffect(() => { const a = new URLSearchParams(loc.search).get('aba') as Tab | null; if (a && TABS.some((t) => t.key === a)) setTab(a) }, [loc.search])
   const [rk, setRk] = useState(0)
@@ -1118,7 +1119,7 @@ export function HealthPage({ ownerId, embedded = false }: { ownerId?: string; em
       {!readOnly && <PendingDrafts moduleKey="saude" moduleName="Saúde e Medicina" onDecided={() => setRk((k) => k + 1)} />}
       <div className="mb-5 grid grid-cols-3 gap-1 rounded-xl sm:grid-cols-6 bg-stone-200/60 p-1 dark:bg-stone-800">
         {TABS.map((t) => (
-          <button key={t.key} onClick={() => setTab(t.key)}
+          <button key={t.key} onClick={() => { setTab(t.key); if (!embedded) nav({ search: `?aba=${t.key}` }, { replace: true }) }}
             className={`flex flex-col items-center gap-0.5 rounded-lg px-1 py-2 text-xs font-medium transition sm:flex-row sm:justify-center sm:gap-1.5 sm:text-sm ${tab === t.key ? 'bg-white text-stone-900 shadow-sm dark:bg-stone-950 dark:text-stone-50' : 'text-stone-600 dark:text-stone-400'}`}>
             <t.icon className="size-4" /> {t.label}
           </button>

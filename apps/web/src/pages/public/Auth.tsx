@@ -107,7 +107,9 @@ export function LoginPage() {
 export function SignupPage() {
   const [params] = useSearchParams()
   const [accountType, setAccountType] = useState<'individual' | 'professional'>(params.get('tipo') === 'profissional' ? 'professional' : 'individual')
-  const [planKey, setPlanKey] = useState('pro_10')
+  const [planKey, setPlanKey] = useState(params.get('tipo') === 'profissional' && params.get('plano') ? params.get('plano')! : 'pro_10')
+  const [indivKey, setIndivKey] = useState(params.get('tipo') !== 'profissional' && params.get('plano') ? params.get('plano')! : 'individual')
+  const [cycle, setCycle] = useState<'mensal' | 'anual'>(params.get('ciclo') === 'anual' ? 'anual' : 'mensal')
   const [proModules, setProModules] = useState<string[]>([])
   const [publicName, setPublicName] = useState('')
   const [council, setCouncil] = useState('')
@@ -115,7 +117,8 @@ export function SignupPage() {
   const [specialtyKeys, setSpecialtyKeys] = useState<string[]>([])
   const [specialties, setSpecialties] = useState<Specialty[]>([])
   const { plans } = usePlansAndModules()
-  const individual = plans.find((p) => p.key === 'individual')
+  const indivPlans = plans.filter((p) => p.audience === 'individual' && p.published && p.price_monthly_cents != null)
+  const individual = plans.find((p) => p.key === indivKey) ?? plans.find((p) => p.key === 'individual')
   useEffect(() => {
     supabase.from('specialties').select('*').eq('is_active', true).order('name').then(({ data }) => setSpecialties((data ?? []) as Specialty[]))
   }, [])
@@ -134,7 +137,7 @@ export function SignupPage() {
     if (accountType === 'professional' && proModules.length === 0) return setError('Escolha pelo menos um módulo para gerenciar.')
     if (accountType === 'professional' && specialtyKeys.length === 0) return setError('Escolha pelo menos uma especialidade.')
     setBusy(true); setError('')
-    const meta: Record<string, unknown> = { full_name: name.trim(), plan_key: accountType === 'professional' ? planKey : 'individual' }
+    const meta: Record<string, unknown> = { full_name: name.trim(), plan_key: accountType === 'professional' ? planKey : (individual?.key ?? 'individual'), billing_cycle: cycle }
     if (accountType === 'professional') Object.assign(meta, { pro_modules: proModules, public_name: publicName.trim() || name.trim(), council: council.trim(), registration: registration.trim(), specialties: specialtyKeys })
     const { data, error } = await supabase.auth.signUp({
       email: email.trim().toLowerCase(), password,
@@ -185,6 +188,24 @@ export function SignupPage() {
           <label className="label" htmlFor="password">Senha <span className="font-normal text-stone-400">(mín. 8 caracteres)</span></label>
           <PasswordInput id="password" value={password} onChange={setPassword} autoComplete="new-password" />
         </div>
+        {accountType === 'individual' && indivPlans.length > 0 && (
+          <div>
+            <span className="label">Plano</span>
+            <div className="grid gap-2 sm:grid-cols-3">
+              {indivPlans.map((p) => (
+                <button type="button" key={p.key} onClick={() => setIndivKey(p.key)}
+                  className={`rounded-xl border p-3 text-left transition ${individual?.key === p.key ? 'border-brand-600 bg-brand-50 ring-2 ring-brand-600/20 dark:bg-brand-900/30' : 'border-stone-300 dark:border-stone-700'}`}>
+                  <div className="text-sm font-bold">{p.name}</div>
+                  <div className="text-xs text-stone-500">{money(cycle === 'anual' && p.price_yearly_cents ? Math.round(p.price_yearly_cents / 12) : p.price_monthly_cents!)}/mês</div>
+                </button>
+              ))}
+            </div>
+            {indivPlans.some((p) => p.price_yearly_cents) && (
+              <label className="mt-2 flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-brand-700" checked={cycle === 'anual'} onChange={(e) => setCycle(e.target.checked ? 'anual' : 'mensal')} /> Pagar por ano (mais barato)</label>
+            )}
+            <Link to="/precos" className="mt-1 inline-block text-xs text-brand-700 underline dark:text-brand-300">Comparar planos</Link>
+          </div>
+        )}
         {accountType === 'professional' && (
           <div className="space-y-4 rounded-2xl border border-stone-200 p-4 dark:border-stone-800">
             <div>
@@ -210,7 +231,7 @@ export function SignupPage() {
             <ProPlanPicker planKey={planKey} setPlanKey={setPlanKey} selected={proModules} setSelected={setProModules} />
           </div>
         )}
-        <p className="text-xs text-stone-500">O acesso é liberado após a confirmação do pagamento. O pagamento online estará disponível em breve; até lá, nossa equipe ativa sua conta.</p>
+        <p className="text-xs text-stone-500">O acesso é liberado após a confirmação do pagamento. O pagamento online estará disponível em breve; até lá, nossa equipe ativa sua conta. Renovação automática; você pode desistir em até 7 dias com devolução integral e cancelar quando quiser pelo app.</p>
         <label className="flex items-start gap-2.5 text-sm text-stone-600 dark:text-stone-400">
           <input type="checkbox" className="mt-0.5 size-4 accent-brand-700" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
           <span>Li e aceito os <Link to="/termos" className="underline">termos de uso</Link> e a <Link to="/privacidade" className="underline">política de privacidade</Link>.</span>

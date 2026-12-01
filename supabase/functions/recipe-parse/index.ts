@@ -2,6 +2,7 @@
 // estruturada (título, refeições, porções, tempo, ingredientes, preparo).
 // Não grava nada: o app abre o formulário preenchido para o usuário conferir.
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { logUsage } from '../_shared/usage.ts'
 
 const MODEL = Deno.env.get('RECIPE_MODEL') ?? 'claude-haiku-5-5'
 const MAX_TEXT = 12000
@@ -85,6 +86,7 @@ Deno.serve(async (req) => {
     }),
   })
   const body = await res.json()
+  await logUsage(db, user.id, 'recipe-parse', MODEL, body?.usage)
   if (!res.ok) {
     console.error('recipe-parse', res.status, body?.error?.message)
     return json({ error: 'Não consegui ler a receita agora. Tente de novo em instantes.' }, 502)

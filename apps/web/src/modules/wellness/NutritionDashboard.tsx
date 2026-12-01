@@ -6,6 +6,7 @@ import { todayISO } from '../config'
 import { BarChart, MeterBar, Ring, fmtInt, useCountUp, useGoals, useShown } from './charts'
 import { GoalsButton, GoalsModal, PlanCard } from './goals'
 import { WeightCard } from './WeightCard'
+import { HealthProfileCard } from './HealthProfile'
 
 interface FoodItem { name: string; portion: string; grams: number; kcal: number; protein_g: number; carbs_g: number; fat_g: number; fiber_g: number }
 export interface FoodRow {
@@ -162,7 +163,8 @@ export function NutritionDashboard({ owner, readOnly, refreshKey }: { owner: str
       </div>
 
       <PlanCard goals={g} focus="nutri" onEdit={readOnly ? undefined : () => setEditGoals(true)} />
-      <WeightCard owner={owner} readOnly={readOnly} compact />
+      <HealthProfileCard owner={owner} readOnly={readOnly} compact />
+<WeightCard owner={owner} readOnly={readOnly} compact />
       {!g?.kcal_day && !readOnly && (
         <button onClick={() => setEditGoals(true)} className="flex w-full items-center gap-2 rounded-2xl border border-dashed border-brand-300 p-3 text-left text-sm text-brand-800 dark:border-brand-800 dark:text-brand-200">
           <Sparkles className="size-4 shrink-0" /> Informe idade, peso, altura e objetivo: o sistema calcula suas metas de calorias, proteína e treino.

@@ -6,6 +6,7 @@
 //   formulário preenchido e o usuário confirma antes de salvar.
 // A IA apenas transcreve: não interpreta nem dá diagnóstico.
 import { createClient } from 'npm:@supabase/supabase-js@2'
+import { logUsage, pdfLimitMessage, pdfQuota } from '../_shared/usage.ts'
 import { encodeBase64 } from 'jsr:@std/encoding@1/base64'
 
 const MODEL = Deno.env.get('HEALTH_DOC_MODEL') ?? 'claude-sonnet-5-5'
@@ -160,6 +161,8 @@ Deno.serve(async (req) => {
 
   const apiKey = Deno.env.get('ANTHROPIC_API_KEY')
   if (!apiKey) return json({ error: 'IA não configurada' }, 503)
+  const quota = await pdfQuota(db, user.id)
+  if (!quota.allowed) return json({ error: pdfLimitMessage(quota), limit_reached: true }, 429)
 
   // Exame: cria o registro já como "processando" para aparecer na lista.
   let examId: string | null = null
@@ -201,6 +204,7 @@ Deno.serve(async (req) => {
     }),
   })
   const body = await res.json()
+  await logUsage(db, user.id, 'health-doc-parse', MODEL, body?.usage)
   if (!res.ok) {
     console.error('health-doc-parse', res.status, body?.error?.message)
     return await fail('Não consegui ler o arquivo agora. Tente de novo em instantes.')

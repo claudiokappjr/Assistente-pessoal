@@ -6,11 +6,12 @@ import { Logo, ThemeToggle } from '../../components/ui'
 import { supabase } from '../../lib/supabase'
 import type { Module, ProfessionalProfile } from '../../lib/types'
 
-function PublicHeader() {
+export function PublicHeader() {
   return (
     <header className="mx-auto flex max-w-6xl items-center justify-between px-5 py-5">
       <Link to="/"><Logo /></Link>
       <nav className="flex items-center gap-1">
+        <Link to="/precos" className="btn-ghost">Preços</Link>
         <Link to="/profissionais" className="btn-ghost hidden sm:inline-flex">Profissionais</Link>
         <ThemeToggle />
         <Link to="/entrar" className="btn-ghost">Entrar</Link>

@@ -1208,4 +1208,61 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
 select test.ok((select (public.admin_whatsapp_usage() -> 'meta' -> 'reaction' ->> 'gratis')::int >= 1), 'Admin vê quantas reações a Meta não cobrou');
 rollback;
 
+-- Planos, custos, limites, reajuste com aviso e cancelamento.
+select test.ok((select p.key from public.subscriptions s join public.plans p on p.id = s.plan_id where s.source = 'professional' limit 1) = 'cliente_pro', 'Cliente trazido pelo profissional fica no plano interno com limites');
+select test.ok((select count(*) from public.public_plans() x) = 1 and jsonb_array_length(public.public_plans()) = 0, 'Nada aparece na página de preços antes de publicar');
+insert into public.ai_usage_log (owner_id, fn, model, tokens_in, tokens_out) select '00000000-0000-0000-0000-00000000000a', 'finance-doc-parse', 'claude-sonnet-5-5', 8000, 6000 from generate_series(1, 10);
+select test.ok((public.ai_quota_check('00000000-0000-0000-0000-00000000000a', 'pdf') ->> 'allowed')::boolean = false, 'Limite de PDFs do plano bloqueia o 11º PDF do mês');
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select test.fails($$select count(*) from public.ai_usage_log$$, 'Usuário não lê o registro de custos de IA');
+select test.ok((select count(*) from public.pricing_config) = 0, 'Usuário não lê os parâmetros de preço');
+select test.fails($$select public.admin_save_plan('{"key":"essencial","price_monthly_cents":100}')$$, 'Usuário não altera planos');
+select test.fails($$select public.admin_cost_measurements()$$, 'Usuário não vê custos medidos');
+select test.ok((public.my_plan_usage() ->> 'pdfs_used')::int = 10 and (public.my_plan_usage() ->> 'pdfs_limit')::int = 10, 'Pessoa vê quanto usou do plano');
+select test.fails($$select public.request_cancellation('x', false)$$, 'Cortesia do admin não é cancelada pelo usuário');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select test.fails($$select public.admin_save_plan('{"key":"essencial","price_monthly_cents":500,"limits":{"mensagens_ia_mes":300}}', true, 10)$$, 'Trava: não publica com margem abaixo do mínimo');
+select public.admin_save_plan('{"key":"essencial","price_monthly_cents":1990,"price_yearly_cents":19900}', true, 55);
+select test.ok(jsonb_array_length(public.public_plans()) = 1, 'Plano publicado aparece na página de preços');
+select test.ok((select count(*) from public.pricing_config) = 1, 'Admin lê os parâmetros');
+select test.ok(public.admin_cost_measurements() ? 'funcoes', 'Admin vê custos medidos');
+rollback;
+-- Assinante pagante: reajuste com 30 dias de aviso, redução imediata, desistência em 7 dias.
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000000a9', 'pag@teste.com', '{"full_name":"Paula Pagante","plan_key":"essencial"}');
+update public.subscriptions set status = 'active', started_at = now() - interval '2 days', price_cents = 1990 where user_id = '00000000-0000-0000-0000-0000000000a9';
+select test.ok((select count(*) from public.user_modules where user_id = '00000000-0000-0000-0000-0000000000a9' and enabled) = 3, 'Pacote libera só os módulos dele');
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select public.admin_save_plan('{"key":"essencial","price_monthly_cents":2490}', true, 50);
+select test.ok((select pending_price_cents = 2490 and price_cents = 1990 and pending_effective_at >= now() + interval '29 days' from public.subscriptions where user_id = '00000000-0000-0000-0000-0000000000a9'), 'Aumento só vale após 30 dias de aviso para quem já assina');
+select public.admin_save_plan('{"key":"essencial","price_monthly_cents":1790}', true, 45);
+select test.ok((select price_cents = 1790 and pending_price_cents is null from public.subscriptions where user_id = '00000000-0000-0000-0000-0000000000a9'), 'Redução de preço vale na hora');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a9';
+select test.ok((public.my_plan_usage() ->> 'can_withdraw')::boolean, 'Dentro de 7 dias pode desistir');
+select public.request_cancellation('teste', true);
+select test.ok((select status = 'canceled' and refund_requested from public.subscriptions where user_id = '00000000-0000-0000-0000-0000000000a9'), 'Desistência cancela e marca reembolso');
+select test.ok((select count(*) from public.user_modules where user_id = '00000000-0000-0000-0000-0000000000a9' and enabled) = 0, 'Após cancelar, módulos param (dados ficam guardados)');
+rollback;
+
+-- Anamnese única: vale para todos os módulos; profissional só com autorização; admin nunca.
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.health_profile (birth_date, sex, height_cm, family_history) values ('1990-05-10', 'feminino', 165, '[{"condition":"Diabetes","who":"pai"}]');
+select test.ok((select birth_year = 1990 and sex = 'feminino' and height_cm = 165 from public.wellness_goals), 'Nascimento, sexo e altura da anamnese valem para as metas');
+select test.fails($$insert into public.health_profile (owner_id, sex) values ('00000000-0000-0000-0000-00000000000b', 'masculino')$$, 'Ninguém cria anamnese de outra pessoa');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select test.ok((select count(*) from public.health_profile) = 0, 'Admin não vê anamnese');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+select test.ok((select count(*) from public.health_profile where owner_id = '00000000-0000-0000-0000-00000000000a') = 1, 'Profissional com consentimento vê a anamnese');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select test.ok((select count(*) from public.health_profile) = 0, 'Estranho não vê anamnese');
+rollback;
+-- Cadastro anual guarda o preço anual.
+insert into auth.users (id, email, raw_user_meta_data) values ('00000000-0000-0000-0000-0000000000a8', 'anual@teste.com', '{"full_name":"Ana Anual","plan_key":"individual","billing_cycle":"anual"}');
+select test.ok((select billing_cycle = 'anual' and price_cents = 35880 from public.subscriptions where user_id = '00000000-0000-0000-0000-0000000000a8'), 'Cadastro anual guarda ciclo e preço anual');
+
 \echo 'TODOS OS TESTES PASSARAM'
