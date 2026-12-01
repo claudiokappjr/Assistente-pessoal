@@ -1,14 +1,14 @@
 import { AlertTriangle, ArrowRightLeft, Search, Plus, Scissors, Trash2, Check, CheckCheck, EyeOff, FileText, FileUp, Landmark, Link2, RotateCcw, Sparkles, Undo2 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Alert, EmptyState, Spinner } from '../../components/ui'
-import { errorMessage, supabase } from '../../lib/supabase'
+import { callFunction, errorMessage, supabase } from '../../lib/supabase'
 import { money } from '../config'
 import { SearchSelect } from '../../components/SearchSelect'
-import { AccountPicker } from './AccountPicker'
+import { AccountPicker, BankSelect } from './AccountPicker'
 import { OpenItemsBox } from './Receivables'
 import { makeSuggester, type Suggestion } from './suggest'
 import { finNorm, Modal, useFin } from './data'
-import { assetOptions, br, centsToInput, decodeFile, ENTRY_KINDS, parseMoney, type Tx, parseCSV, parseOFX, withFitids, type Parsed, type Rule, type StatementLine } from './lib'
+import { ACCOUNT_KINDS, assetOptions, br, centsToInput, decodeFile, ENTRY_KINDS, parseMoney, type Tx, parseCSV, parseOFX, withFitids, type Parsed, type Rule, type StatementLine } from './lib'
 
 /** Consulta ou pacote ainda não pago (profissional). */
 export interface Receivable { kind: 'consulta' | 'pacote'; id: string; label: string; date: string; amount_cents: number }
@@ -37,20 +37,49 @@ async function reconcileLine(l: StatementLine, c: Partial<Choice>, isTransfer = 
 const digits = (t: string | null | undefined) => (t ?? '').replace(/\D/g, '')
 
 // ------------------------------------------------------------------ importar extrato
-function ImportDialog({ accountId, onClose, onDone }: { accountId: string; onClose: () => void; onDone: (msg: string) => void }) {
-  const { owner, accounts } = useFin()
-  const acct = accounts.find((a) => a.id === accountId)
+/** Dia anterior (para a data do saldo inicial: o saldo antes do primeiro lançamento). */
+const dayBefore = (iso: string) => { const d = new Date(`${iso}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return d.toISOString().slice(0, 10) }
+
+function ImportDialog({ accountId, onClose, onDone }: { accountId: string; onClose: () => void; onDone: (msg: string, accountId: string) => void }) {
+  const { owner, accounts, banks, reload } = useFin()
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [preview, setPreview] = useState<(Parsed & { source: 'ofx' | 'csv' | 'pdf'; file: string }) | null>(null)
+  const [target, setTarget] = useState<'existente' | 'nova'>('existente')
+  const [chosen, setChosen] = useState(accountId)
+  const [nova, setNova] = useState({ kind: 'corrente', bank_id: '', bank: '', agency: '', account_number: '', nickname: '', opening: '', opening_on: '' })
   const input = useRef<HTMLInputElement>(null)
+  const acct = accounts.find((a) => a.id === chosen)
+
+  /** Depois de ler o arquivo: procura a conta pelos números; se não achar, prepara o cadastro com o que veio no extrato. */
+  function prepare(p: Parsed & { source: 'ofx' | 'csv' | 'pdf'; file: string }) {
+    setPreview(p)
+    const num = digits(p.account_number ?? p.account_ref), ag = digits(p.agency)
+    const match = num.length >= 4 ? accounts.find((a) => {
+      const an = digits(a.account_number ?? a.account_ref)
+      if (!an || !(an.endsWith(num.slice(-5)) || num.endsWith(an.slice(-5)))) return false
+      const aag = digits(a.agency)
+      return !ag || !aag || aag.replace(/^0+/, '') === ag.replace(/^0+/, '')
+    }) : undefined
+    const dates = p.lines.map((l) => l.posted_on).sort()
+    const bank = banks.find((b) => (p.bank_code && b.code && b.code.replace(/^0+/, '') === p.bank_code.replace(/^0+/, '')))
+      ?? banks.find((b) => p.bank && finNorm(p.bank).includes(finNorm(b.name).split(' ')[0]))
+    setNova({
+      kind: p.account_kind && p.account_kind !== 'outro' ? p.account_kind : 'corrente', bank_id: bank?.id ?? '', bank: bank?.name ?? p.bank ?? '',
+      agency: p.agency ?? '', account_number: p.account_number ?? '', nickname: '',
+      opening: p.opening_cents != null ? centsToInput(p.opening_cents) : '', opening_on: dates[0] ? dayBefore(dates[0]) : '',
+    })
+    if (match) { setChosen(match.id); setTarget('existente') }
+    else if (!accounts.some((a) => !a.archived) || ((p.account_number || p.agency) && !accountId)) setTarget('nova')
+    else if ((p.account_number || p.agency) && accountId) setTarget('existente')
+  }
 
   async function pick(f: File) {
     setError(''); setPreview(null)
     const ext = f.name.split('.').pop()?.toLowerCase() ?? ''
     try {
-      if (ext === 'ofx' || ext === 'qfx') return setPreview({ ...parseOFX(decodeFile(await f.arrayBuffer())), source: 'ofx', file: f.name })
-      if (ext === 'csv' || ext === 'txt') return setPreview({ ...parseCSV(decodeFile(await f.arrayBuffer())), source: 'csv', file: f.name })
+      if (ext === 'ofx' || ext === 'qfx') return prepare({ ...parseOFX(decodeFile(await f.arrayBuffer())), source: 'ofx', file: f.name })
+      if (ext === 'csv' || ext === 'txt') return prepare({ ...parseCSV(decodeFile(await f.arrayBuffer())), source: 'csv', file: f.name })
       if (ext !== 'pdf') return setError('Envie OFX (recomendado), CSV ou PDF.')
       if (f.size > 15 * 1024 * 1024) return setError('PDF muito grande (máx. 15 MB).')
       setBusy('Lendo o PDF com a IA… (pode levar até 1 minuto)')
@@ -63,39 +92,63 @@ function ImportDialog({ accountId, onClose, onDone }: { accountId: string; onClo
         try { msg = (await (error as { context?: Response }).context?.json())?.error ?? msg } catch { /* */ }
         throw new Error(msg)
       }
-      setPreview({ lines: withFitids(data.lines.map((l: { date: string; description: string; amount_cents: number }) => ({ posted_on: l.date, description: l.description, amount_cents: l.amount_cents })), 'pdf'), bank: data.bank, account_ref: data.account_ref, source: 'pdf', file: f.name })
+      const lines = withFitids(data.lines.map((l: { date: string; description: string; amount_cents: number }) => ({ posted_on: l.date, description: l.description, amount_cents: l.amount_cents })), 'pdf')
+      const sum = lines.reduce((s, l) => s + l.amount_cents, 0)
+      // Saldo anterior: o que está escrito no PDF; se não houver, estima pelo saldo final menos os lançamentos.
+      const opening = data.opening_cents ?? (data.closing_cents != null ? data.closing_cents - sum : null)
+      prepare({ lines, bank: data.bank, account_ref: data.account_ref, bank_code: data.bank_code, agency: data.agency, account_number: data.account_number, account_kind: data.account_kind, opening_cents: opening, closing_cents: data.closing_cents, source: 'pdf', file: f.name })
     } catch (e) { setError(e instanceof Error ? e.message : String(e)) } finally { setBusy('') }
   }
 
   async function save() {
     if (!preview?.lines.length) return
-    setBusy('Salvando…'); setError('')
+    setError('')
+    let accId = chosen
+    if (target === 'nova') {
+      if (!nova.bank_id && !nova.bank.trim()) return setError('Escolha o banco da conta.')
+      setBusy('Cadastrando a conta…')
+      const { data, error } = await supabase.from('fin_accounts').insert({
+        name: nova.nickname.trim(), kind: nova.kind, bank_id: nova.bank_id || null, bank: nova.bank || null, bank_code: preview.bank_code ?? null,
+        agency: nova.agency.trim() || null, account_number: nova.account_number.trim() || null,
+        account_ref: [nova.agency && `Ag ${nova.agency}`, nova.account_number && `Conta ${nova.account_number}`].filter(Boolean).join(' ') || null,
+        opening_balance_cents: parseMoney(nova.opening) ?? 0, opening_on: nova.opening_on || null,
+      }).select('id').single()
+      if (error) { setBusy(''); return setError(errorMessage(error)) }
+      accId = data.id
+    }
+    if (!accId) return setError('Escolha a conta.')
+    setBusy('Salvando…')
     const dates = preview.lines.map((l) => l.posted_on).sort()
-    const { data: imp, error: e1 } = await supabase.from('fin_imports').insert({ account_id: accountId, source: preview.source, file_name: preview.file, period_start: dates[0], period_end: dates[dates.length - 1], lines_total: preview.lines.length }).select('id').single()
+    const { data: imp, error: e1 } = await supabase.from('fin_imports').insert({ account_id: accId, source: preview.source, file_name: preview.file, period_start: dates[0], period_end: dates[dates.length - 1], lines_total: preview.lines.length }).select('id').single()
     if (e1) { setBusy(''); return setError(errorMessage(e1)) }
     // Linhas já importadas antes (mesmo identificador) são ignoradas.
     const { data: ins, error: e2 } = await supabase.from('fin_statement_lines')
-      .upsert(preview.lines.map((l) => ({ ...l, account_id: accountId, import_id: imp.id })), { onConflict: 'owner_id,account_id,fitid', ignoreDuplicates: true }).select('id')
+      .upsert(preview.lines.map((l) => ({ ...l, account_id: accId, import_id: imp.id })), { onConflict: 'owner_id,account_id,fitid', ignoreDuplicates: true }).select('id')
     if (e2) { setBusy(''); return setError(errorMessage(e2)) }
     await supabase.from('fin_imports').update({ lines_new: ins?.length ?? 0 }).eq('id', imp.id)
-    const { data: auto } = await supabase.rpc('fin_auto_reconcile', { _account: accountId })
+    const { data: auto } = await supabase.rpc('fin_auto_reconcile', { _account: accId })
     // Profissional: Pix/TED com o nome do cliente e o valor de uma consulta a receber dão baixa sozinhos.
-    const { data: fees } = await supabase.rpc('fin_auto_link_receipts', { _account: accountId })
+    const { data: fees } = await supabase.rpc('fin_auto_link_receipts', { _account: accId })
+    // IA sugere categoria (só quando tem certeza) para o que sobrou sem regra; fica como rascunho para conferir.
+    let ai = 0
+    if (ins?.length) {
+      setBusy('Sugerindo categorias…')
+      const { data: s } = await callFunction<{ suggested: number }>('fin-suggest-categories', { line_ids: ins.map((x) => x.id).slice(0, 200) })
+      ai = s?.suggested ?? 0
+    }
+    await reload()
     setBusy('')
-    onDone(`${ins?.length ?? 0} lançamento(s) novo(s)${preview.lines.length - (ins?.length ?? 0) > 0 ? `, ${preview.lines.length - (ins?.length ?? 0)} já existiam` : ''}${auto ? `. ${auto} conciliado(s) sozinho(s) pelas regras aprendidas` : ''}${fees ? `. ${fees} pagamento(s) de consulta reconhecido(s) e baixado(s)` : ''}.`)
+    onDone(`${target === 'nova' ? 'Conta cadastrada. ' : ''}${ins?.length ?? 0} lançamento(s) novo(s)${preview.lines.length - (ins?.length ?? 0) > 0 ? `, ${preview.lines.length - (ins?.length ?? 0)} já existiam` : ''}${auto ? `. ${auto} conciliado(s) sozinho(s) pelas regras aprendidas` : ''}${fees ? `. ${fees} pagamento(s) de consulta reconhecido(s)` : ''}${ai ? `. ${ai} com categoria sugerida pela IA (confira)` : ''}.`, accId)
   }
 
   const total = preview?.lines.reduce((s, l) => s + l.amount_cents, 0) ?? 0
-  // O arquivo parece ser de outra conta? (compara os finais da agência/conta e o banco)
-  const fileRef = digits(preview?.account_ref), accRef = digits(acct?.account_ref)
-  const refMismatch = fileRef.length >= 4 && accRef.length >= 4 && !fileRef.endsWith(accRef.slice(-4)) && !accRef.endsWith(fileRef.slice(-4))
-  const bankMismatch = !!preview?.bank && !!acct?.bank && !finNorm(preview.bank).includes(finNorm(acct.bank).split(' ')[0]) && !finNorm(acct.bank).includes(finNorm(preview.bank).split(' ')[0])
+  // O arquivo parece ser de outra conta? (compara os finais da conta e o banco)
+  const fileRef = digits(preview?.account_number ?? preview?.account_ref), accRef = digits(acct?.account_number ?? acct?.account_ref)
+  const refMismatch = target === 'existente' && fileRef.length >= 4 && accRef.length >= 4 && !fileRef.endsWith(accRef.slice(-4)) && !accRef.endsWith(fileRef.slice(-4))
+  const bankMismatch = target === 'existente' && !!preview?.bank && !!acct?.bank && !finNorm(preview.bank).includes(finNorm(acct.bank).split(' ')[0]) && !finNorm(acct.bank).includes(finNorm(preview.bank).split(' ')[0])
+  const found = preview && (preview.bank || preview.agency || preview.account_number)
   return (
     <Modal title="Importar extrato" onClose={onClose}>
-      <div className="mb-3 flex items-center gap-2 rounded-xl border-2 border-brand-300 bg-brand-50 px-3 py-2 text-sm dark:border-brand-800 dark:bg-brand-900/30">
-        <Landmark className="size-5 shrink-0 text-brand-700" />
-        <span>Importando para: <b>{acct?.name}</b>{acct?.bank ? ` · ${acct.bank}` : ''}{acct?.account_ref ? ` · ${acct.account_ref}` : ''}</span>
-      </div>
       <input ref={input} type="file" accept=".ofx,.qfx,.csv,.txt,.pdf" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) void pick(f); e.target.value = '' }} />
       {!preview && (
         <div className="space-y-3">
@@ -104,13 +157,42 @@ function ImportDialog({ accountId, onClose, onDone }: { accountId: string; onClo
             <span className="font-medium">{busy || 'Escolher arquivo do banco'}</span>
             <span className="text-xs text-stone-500">OFX (melhor), CSV ou PDF do extrato / fatura</span>
           </button>
-          <p className="text-xs text-stone-500">No app ou site do banco, procure "Exportar extrato" → <b>OFX</b> (às vezes chamado de "Money" ou "Quicken"). Se o banco só der PDF, a IA lê o PDF.</p>
+          <p className="text-xs text-stone-500">A conta é reconhecida pelo próprio extrato: se ainda não estiver cadastrada, o app cadastra junto (banco, agência, conta e saldo inicial). No app ou site do banco, procure "Exportar extrato" → <b>OFX</b>. Se o banco só der PDF, a IA lê o PDF.</p>
         </div>
       )}
       {preview && (
         <div className="space-y-3">
-          <p className="text-sm"><b>{preview.lines.length}</b> lançamento(s) em <b>{preview.file}</b>{preview.bank ? ` · ${preview.bank}` : ''}. Soma: <b className={total < 0 ? 'text-red-600' : 'text-emerald-600'}>{money(total)}</b></p>
-          <ul className="max-h-72 divide-y divide-stone-100 overflow-y-auto rounded-xl border border-stone-200 text-sm dark:divide-stone-800 dark:border-stone-800">
+          {found && (
+            <div className="rounded-xl bg-stone-50 p-2.5 text-sm dark:bg-stone-800/50">
+              <span className="text-xs text-stone-500">Encontrei no arquivo:</span>{' '}
+              <b>{[preview.account_kind && preview.account_kind !== 'outro' ? ACCOUNT_KINDS[preview.account_kind] : null, preview.bank, preview.bank_code && `(${preview.bank_code})`, preview.agency && `Ag ${preview.agency}`, preview.account_number && `Conta ${preview.account_number}`].filter(Boolean).join(' · ')}</b>
+              {preview.opening_cents != null && <> · saldo anterior <b>{money(preview.opening_cents)}</b></>}
+            </div>
+          )}
+          <div className="flex gap-1 rounded-xl bg-stone-100 p-1 text-sm dark:bg-stone-800">
+            {(['existente', 'nova'] as const).map((t) => <button key={t} onClick={() => setTarget(t)} className={`flex-1 rounded-lg py-1.5 font-medium ${target === t ? 'bg-white shadow-sm dark:bg-stone-900' : 'text-stone-500'}`}>{t === 'existente' ? 'Conta já cadastrada' : 'Cadastrar esta conta'}</button>)}
+          </div>
+          {target === 'existente' ? (
+            <div className="space-y-1">
+              <AccountPicker value={chosen} onChange={setChosen} placeholder="Para qual conta?" big />
+              {acct && preview.account_number && digits(acct.account_number ?? acct.account_ref).length >= 4 && !refMismatch && <p className="text-xs text-emerald-700 dark:text-emerald-400">✓ A conta do arquivo confere com a cadastrada.</p>}
+            </div>
+          ) : (
+            <div className="space-y-2 rounded-2xl border-2 border-brand-300 p-3 dark:border-brand-800">
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block"><span className="label">Tipo</span><select className="input" value={nova.kind} onChange={(e) => setNova({ ...nova, kind: e.target.value })}>{Object.entries(ACCOUNT_KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+                <label className="block"><span className="label">Banco</span><BankSelect value={nova.bank_id} onChange={(id, name) => setNova({ ...nova, bank_id: id, bank: name })} /></label>
+                <label className="block"><span className="label">Agência</span><input className="input" value={nova.agency} onChange={(e) => setNova({ ...nova, agency: e.target.value })} placeholder="0957" /></label>
+                <label className="block"><span className="label">{nova.kind === 'cartao' ? 'Final do cartão' : 'Conta'}</span><input className="input" value={nova.account_number} onChange={(e) => setNova({ ...nova, account_number: e.target.value })} placeholder="6236-7" /></label>
+                <label className="block"><span className="label">Saldo inicial (R$)</span><input inputMode="decimal" className="input" value={nova.opening} onChange={(e) => setNova({ ...nova, opening: e.target.value })} placeholder="0,00" /></label>
+                <label className="block"><span className="label">Em</span><input type="date" className="input" value={nova.opening_on} onChange={(e) => setNova({ ...nova, opening_on: e.target.value })} /></label>
+              </div>
+              <p className="text-xs text-stone-500">{preview.opening_cents != null ? 'Saldo inicial tirado do extrato (saldo antes do primeiro lançamento) — confira.' : 'O extrato não mostra o saldo anterior: confira e digite o saldo do dia anterior ao primeiro lançamento.'}</p>
+              <input className="input !py-1.5 text-sm" value={nova.nickname} onChange={(e) => setNova({ ...nova, nickname: e.target.value })} placeholder="Apelido (opcional) — sem apelido, o nome é montado: tipo, banco, agência e conta" />
+            </div>
+          )}
+          <p className="text-sm"><b>{preview.lines.length}</b> lançamento(s) em <b>{preview.file}</b>. Soma: <b className={total < 0 ? 'text-red-600' : 'text-emerald-600'}>{money(total)}</b></p>
+          <ul className="max-h-56 divide-y divide-stone-100 overflow-y-auto rounded-xl border border-stone-200 text-sm dark:divide-stone-800 dark:border-stone-800">
             {preview.lines.map((l) => (
               <li key={l.fitid} className="flex items-center gap-2 px-3 py-1.5">
                 <span className="w-20 shrink-0 tabular-nums text-stone-500">{br(l.posted_on)}</span>
@@ -122,11 +204,11 @@ function ImportDialog({ accountId, onClose, onDone }: { accountId: string; onClo
           {(refMismatch || bankMismatch) && (
             <div className="flex gap-2 rounded-xl border border-amber-300 bg-amber-50 p-2.5 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
               <AlertTriangle className="size-5 shrink-0" />
-              <span>Atenção: este arquivo parece ser de <b>outra conta</b> ({[preview.bank, preview.account_ref].filter(Boolean).join(' · ')}), e você está importando para <b>{acct?.name}</b>. Confira antes de importar; se estiver errado, feche e troque a conta no topo da tela.</span>
+              <span>Atenção: este arquivo parece ser de <b>outra conta</b> ({[preview.bank, preview.account_number ?? preview.account_ref].filter(Boolean).join(' · ')}), e a escolhida é <b>{acct?.name}</b>. Escolha a certa ou use "Cadastrar esta conta".</span>
             </div>
           )}
           {preview.source === 'pdf' && <p className="text-xs text-amber-700 dark:text-amber-300">Lido por IA: confira se as datas e valores batem com o PDF.</p>}
-          <div className="flex gap-2"><button className="btn-ghost" onClick={() => setPreview(null)}>Trocar arquivo</button><button className="btn-primary ml-auto" disabled={!!busy || !preview.lines.length} onClick={() => void save()}>{busy ? <Spinner /> : <Check className="size-4" />} Importar</button></div>
+          <div className="flex gap-2"><button className="btn-ghost" onClick={() => setPreview(null)}>Trocar arquivo</button><button className="btn-primary ml-auto" disabled={!!busy || !preview.lines.length || (target === 'existente' && !chosen)} onClick={() => void save()}>{busy ? <Spinner /> : <Check className="size-4" />} {busy || (target === 'nova' ? 'Cadastrar conta e importar' : 'Importar')}</button></div>
         </div>
       )}
       {error && <div className="mt-3"><Alert>{error}</Alert></div>}
@@ -247,8 +329,10 @@ function LineRow({ l, rule, receivables, open, onDone, onDraft }: { l: Statement
   const { categories, assets, projects, debts, payers, reload } = useFin()
   const kind = l.amount_cents < 0 ? 'despesa' : 'receita'
   const d = l.draft ?? {}
+  // Sugestão da IA (rascunho com ai) perde para regra aprendida; escolha feita pela pessoa ganha de tudo.
+  const aiDraft = !!d.ai
   const [c, setCRaw] = useState<Choice>({
-    category_id: d.category_id ?? rule?.category_id ?? '', description: d.description ?? rule?.description ?? '', asset_id: d.asset_id ?? rule?.asset_id ?? '',
+    category_id: (aiDraft && rule?.category_id) || d.category_id || rule?.category_id || '', description: d.description ?? rule?.description ?? '', asset_id: d.asset_id ?? rule?.asset_id ?? '',
     asset_entry_kind: d.asset_entry_kind ?? rule?.asset_entry_kind ?? '', project_id: d.project_id ?? rule?.project_id ?? '', debt_id: d.debt_id ?? rule?.debt_id ?? '', payer_id: d.payer_id ?? rule?.payer_id ?? '', transfer_account_id: d.transfer_account_id ?? rule?.transfer_account_id ?? '', learn: d.learn ?? true,
   })
   // Cada escolha é salva sozinha (rascunho), para não perder ao sair da tela.
@@ -304,6 +388,7 @@ function LineRow({ l, rule, receivables, open, onDone, onDraft }: { l: Statement
         <span className="min-w-0 flex-1 text-sm">{l.description}</span>
         <span className={`font-display text-lg font-semibold tabular-nums ${l.amount_cents < 0 ? 'text-red-600' : 'text-emerald-600'}`}>{money(l.amount_cents)}</span>
       </div>
+      {!rule && aiDraft && c.category_id === d.category_id && <div className="mt-1 flex items-center gap-1 text-xs text-violet-700 dark:text-violet-300"><Sparkles className="size-3.5" /> Categoria sugerida pela IA — confira</div>}
       {rule && <div className="mt-1 flex items-center gap-1 text-xs text-violet-700 dark:text-violet-300"><Sparkles className="size-3.5" /> {rule.source === 'regra' ? 'Sugestão aprendida de um lançamento igual' : rule.source === 'parecida' ? 'Sugestão aprendida de um lançamento parecido' : 'Sugestão pelo tipo de estabelecimento — confira'}</div>}
       {kind === 'receita' && <ReceivableBox l={l} receivables={receivables} onDone={onDone} />}
       <OpenItemsBox l={l} open={open} onDone={onDone} />
@@ -523,7 +608,14 @@ export function ReconcileTab() {
     })
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lines, q, txOf])
-  if (!active.length) return <EmptyState icon={FileUp} title="Cadastre uma conta primeiro">Em <b>Contas e categorias</b>, cadastre a conta do banco ou o cartão que você vai conciliar.</EmptyState>
+  if (!active.length) return (
+    <>
+      <EmptyState icon={FileUp} title="Comece importando um extrato">O app lê banco, agência, conta e saldo do próprio extrato e cadastra a conta para você.
+        {!readOnly && <div className="mt-3"><button className="btn-primary" onClick={() => setImporting(true)}><FileUp className="size-4" /> Importar extrato</button></div>}
+      </EmptyState>
+      {importing && <ImportDialog accountId="" onClose={() => setImporting(false)} onDone={(m, id) => { setImporting(false); setMsg(m); setAccount(id); setView('pendente') }} />}
+    </>
+  )
   return (
     <div className="space-y-4">
       {active.length > 1 && <AccountPicker value={account} onChange={setAccount} big placeholder="Escolher a conta para conciliar…" />}
@@ -583,7 +675,7 @@ export function ReconcileTab() {
         </ul>
       )}
       {rules.length > 0 && view === 'pendente' && <p className="text-xs text-stone-500">{rules.length} regra(s) aprendida(s). Veja e edite em <b>Contas e categorias</b>.</p>}
-      {importing && <ImportDialog accountId={account} onClose={() => setImporting(false)} onDone={(m) => { setImporting(false); setMsg(m); setView('pendente'); void load() }} />}
+      {importing && <ImportDialog accountId={account} onClose={() => setImporting(false)} onDone={(m, id) => { setImporting(false); setMsg(m); setView('pendente'); if (id !== account) setAccount(id); else void load() }} />}
     </div>
   )
 }

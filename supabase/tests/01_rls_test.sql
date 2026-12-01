@@ -1117,4 +1117,17 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
 select test.ok((public.admin_whatsapp_usage() ->> 'reaction')::int >= 2, 'Admin vê quantas reações saíram no mês');
 rollback;
 
+-- Conta sem nome: o nome sai das características (tipo, banco, agência, conta).
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.fin_accounts (id, name, kind, bank, agency, account_number) values ('00000000-0000-0000-0000-0000000000a9', '', 'corrente', 'Banco do Brasil', '0957', '6236-7');
+select test.ok((select name from public.fin_accounts where id = '00000000-0000-0000-0000-0000000000a9') = 'Conta corrente Banco do Brasil · Ag 0957 · Conta 6236-7', 'Nome automático pelas características');
+update public.fin_accounts set account_number = '9999-1' where id = '00000000-0000-0000-0000-0000000000a9';
+select test.ok((select name from public.fin_accounts where id = '00000000-0000-0000-0000-0000000000a9') like '%Conta 9999-1', 'Nome automático acompanha a mudança da conta');
+update public.fin_accounts set name = 'Conta da fazenda' where id = '00000000-0000-0000-0000-0000000000a9';
+update public.fin_accounts set agency = '1111' where id = '00000000-0000-0000-0000-0000000000a9';
+select test.ok((select name from public.fin_accounts where id = '00000000-0000-0000-0000-0000000000a9') = 'Conta da fazenda', 'Apelido digitado é mantido');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

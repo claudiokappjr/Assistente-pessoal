@@ -242,8 +242,13 @@ function SetupTab() {
   useEffect(() => { void loadRules() }, [loadRules])
   async function saveAcc(e: FormEvent) {
     e.preventDefault(); setError('')
-    if (!acc?.name?.trim()) return
-    const row = { name: acc.name.trim(), kind: acc.kind ?? 'corrente', bank: acc.bank?.trim() || null, bank_id: acc.bank_id || null, account_ref: acc.account_ref?.trim() || null, opening_balance_cents: acc.opening_balance_cents ?? 0, opening_on: acc.opening_on || null, archived: acc.archived ?? false }
+    if (!acc) return
+    if (!acc.bank_id && !acc.name?.trim()) return setError('Escolha o banco (ou dê um apelido, para carteira/dinheiro).')
+    // Sem apelido, o nome é montado sozinho: tipo, banco, agência e conta.
+    const nick = acc.name_is_auto ? '' : (acc.name?.trim() ?? '')
+    const row = { name: nick, kind: acc.kind ?? 'corrente', bank: acc.bank?.trim() || null, bank_id: acc.bank_id || null,
+      agency: acc.agency?.trim() || null, account_number: acc.account_number?.trim() || null,
+      account_ref: [acc.agency?.trim() && `Ag ${acc.agency.trim()}`, acc.account_number?.trim() && `Conta ${acc.account_number.trim()}`].filter(Boolean).join(' ') || acc.account_ref || null, opening_balance_cents: acc.opening_balance_cents ?? 0, opening_on: acc.opening_on || null, archived: acc.archived ?? false }
     const { error } = acc.id ? await supabase.from('fin_accounts').update(row).eq('id', acc.id) : await supabase.from('fin_accounts').insert(row)
     if (error) return setError(errorMessage(error))
     setAcc(null); await reload()
@@ -279,7 +284,7 @@ function SetupTab() {
     <div className="space-y-6">
       {error && <Alert>{error}</Alert>}
       <section>
-        <div className="mb-2 flex items-center justify-between"><h3 className="font-medium">Contas e cartões</h3>{!readOnly && <button className="btn-primary !py-1.5" onClick={() => setAcc({ kind: 'corrente' })}><Plus className="size-4" /> Conta</button>}</div>
+        <div className="mb-2 flex items-center justify-between"><h3 className="font-medium">Contas e cartões</h3>{!readOnly && <button className="btn-primary !py-1.5" onClick={() => setAcc({ kind: 'corrente', name_is_auto: true })}><Plus className="size-4" /> Conta</button>}</div>
         {accounts.length === 0 ? <EmptyState icon={WalletCards} title="Nenhuma conta">Cadastre cada conta bancária ou cartão que você vai conciliar.</EmptyState> : (
           <ul className="divide-y divide-stone-100 rounded-2xl border border-stone-200 bg-white text-sm dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900">
             {[...accounts].sort((x, y) => (banks.find((b) => b.id === x.bank_id)?.name ?? x.bank ?? '~').localeCompare(banks.find((b) => b.id === y.bank_id)?.name ?? y.bank ?? '~') || x.name.localeCompare(y.name)).map((a) => <li key={a.id} className="flex items-center gap-2 px-3 py-2"><span className="flex-1">{a.name} <span className="text-xs text-stone-500">· {ACCOUNT_KINDS[a.kind]}{a.bank_id || a.bank ? ` · ${banks.find((b) => b.id === a.bank_id)?.name ?? a.bank}` : ''}{a.account_ref ? ` · ${a.account_ref}` : ''}{a.archived ? ' · arquivada' : ''}</span></span>{!readOnly && <button className="btn-ghost !p-1" onClick={() => setAcc(a)} aria-label="Editar"><Pencil className="size-4" /></button>}</li>)}
@@ -350,14 +355,20 @@ function SetupTab() {
       {acc && (
         <Modal title={acc.id ? 'Editar conta' : 'Nova conta'} onClose={() => setAcc(null)}>
           <form onSubmit={saveAcc} className="space-y-3">
-            <input className="input" required placeholder="Nome (ex.: Itaú corrente, Nubank cartão)" value={acc.name ?? ''} onChange={(e) => setAcc({ ...acc, name: e.target.value })} />
+            {!acc.id && <p className="rounded-xl bg-sky-50 p-2.5 text-xs text-sky-900 dark:bg-sky-950/30 dark:text-sky-200">Dica: na <b>Conciliação</b>, ao importar o primeiro extrato, o app lê banco, agência, conta e saldo e cadastra a conta sozinho.</p>}
             <div className="grid grid-cols-2 gap-2">
-              <select className="input" value={acc.kind ?? 'corrente'} onChange={(e) => setAcc({ ...acc, kind: e.target.value })}>{Object.entries(ACCOUNT_KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select>
-              <BankSelect value={acc.bank_id} onChange={(id, name) => setAcc({ ...acc, bank_id: id, bank: name })} />
+              <label className="block"><span className="label">Tipo</span><select className="input" value={acc.kind ?? 'corrente'} onChange={(e) => setAcc({ ...acc, kind: e.target.value })}>{Object.entries(ACCOUNT_KINDS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
+              <label className="block"><span className="label">Banco</span><BankSelect value={acc.bank_id} onChange={(id, name) => setAcc({ ...acc, bank_id: id, bank: name })} /></label>
+              <label className="block"><span className="label">Agência</span><input className="input" placeholder="0957" value={acc.agency ?? ''} onChange={(e) => setAcc({ ...acc, agency: e.target.value })} /></label>
+              <label className="block"><span className="label">{acc.kind === 'cartao' ? 'Final do cartão' : 'Conta'}</span><input className="input" placeholder={acc.kind === 'cartao' ? '1234' : '6236-7'} value={acc.account_number ?? ''} onChange={(e) => setAcc({ ...acc, account_number: e.target.value })} /></label>
             </div>
-            <input className="input" placeholder="Agência/conta ou final do cartão (opcional)" value={acc.account_ref ?? ''} onChange={(e) => setAcc({ ...acc, account_ref: e.target.value })} />
+            <div className="rounded-xl bg-stone-50 px-3 py-2 text-sm dark:bg-stone-800/50"><span className="text-xs text-stone-500">Vai aparecer como: </span><b>{acc.name_is_auto === false && acc.name ? acc.name : [`${ACCOUNT_KINDS[acc.kind ?? 'corrente']} ${acc.bank ?? ''}`.trim(), acc.agency && `Ag ${acc.agency}`, acc.account_number && `${acc.kind === 'cartao' ? 'final' : 'Conta'} ${acc.account_number}`].filter(Boolean).join(' · ')}</b></div>
+            <details className="text-sm" open={acc.name_is_auto === false && !!acc.name}>
+              <summary className="cursor-pointer text-stone-500">Dar um apelido (opcional)</summary>
+              <input className="input mt-2" placeholder="Ex.: Conta da fazenda" value={acc.name_is_auto === false ? acc.name ?? '' : ''} onChange={(e) => setAcc({ ...acc, name: e.target.value, name_is_auto: !e.target.value.trim() })} />
+            </details>
             <div className="grid grid-cols-2 gap-2">
-              <label className="block"><span className="label">Saldo inicial (R$)</span><input inputMode="decimal" className="input" defaultValue={centsToInput(acc.opening_balance_cents ?? 0)} onChange={(e) => setAcc({ ...acc, opening_balance_cents: parseMoney(e.target.value) ?? 0 })} /></label>
+              <label className="block"><span className="label">Saldo inicial (R$)</span><input inputMode="decimal" className="input" key={acc.id ?? 'nova'} defaultValue={centsToInput(acc.opening_balance_cents ?? 0)} onChange={(e) => setAcc({ ...acc, opening_balance_cents: parseMoney(e.target.value) ?? 0 })} /></label>
               <label className="block"><span className="label">Na data</span><input type="date" className="input" value={acc.opening_on ?? ''} onChange={(e) => setAcc({ ...acc, opening_on: e.target.value })} /></label>
             </div>
             {acc.id && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={acc.archived ?? false} onChange={(e) => setAcc({ ...acc, archived: e.target.checked })} /> Arquivar (conta encerrada)</label>}

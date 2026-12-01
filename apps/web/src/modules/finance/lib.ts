@@ -1,6 +1,6 @@
 // Finanças: tipos, leitura de extratos (OFX/CSV) e cálculo de custo/lucro do patrimônio.
 export interface Bank { id: string; name: string; code: string | null; cnpj: string | null }
-export interface Account { id: string; owner_id: string; name: string; kind: string; bank: string | null; bank_id: string | null; bank_code: string | null; account_ref: string | null; opening_balance_cents: number; opening_on: string | null; archived: boolean; irpf_year: number | null; irpf_value_prev_cents: number | null; irpf_value_cents: number | null; irpf_code: string | null; notes: string | null }
+export interface Account { id: string; owner_id: string; name: string; kind: string; bank: string | null; bank_id: string | null; agency: string | null; account_number: string | null; name_is_auto?: boolean; bank_code: string | null; account_ref: string | null; opening_balance_cents: number; opening_on: string | null; archived: boolean; irpf_year: number | null; irpf_value_prev_cents: number | null; irpf_value_cents: number | null; irpf_code: string | null; notes: string | null }
 export interface Category { id: string; name: string; kind: 'despesa' | 'receita' | 'transferencia'; color: string | null; archived: boolean; affects_balance: boolean; merged_into?: string | null }
 export type PayerKind = 'empregador' | 'cliente' | 'inquilino' | 'fonte_pagadora' | 'outro'
 export const PAYER_KINDS: Record<PayerKind, string> = { empregador: 'Empregador', cliente: 'Cliente', inquilino: 'Inquilino', fonte_pagadora: 'Fonte pagadora', outro: 'Outro' }
@@ -24,7 +24,7 @@ export interface Tx {
   category: string | null; category_id: string | null; account_id: string | null; asset_id: string | null; project_id: string | null; debt_id: string | null
   payer_id: string | null; forecast_id?: string | null; was_forecast?: boolean; installments?: number | null; reconciled: boolean; auto_reconciled: boolean; payment_method: string | null; notes: string | null
 }
-export interface StatementLine { id: string; account_id: string; posted_on: string; amount_cents: number; description: string; fitid: string; status: 'pendente' | 'conciliado' | 'ignorado'; transaction_id: string | null; draft: Partial<{ category_id: string; description: string; asset_id: string; asset_entry_kind: string; project_id: string; debt_id: string; payer_id: string; transfer_account_id: string; learn: boolean }> | null }
+export interface StatementLine { id: string; account_id: string; posted_on: string; amount_cents: number; description: string; fitid: string; status: 'pendente' | 'conciliado' | 'ignorado'; transaction_id: string | null; draft: Partial<{ category_id: string; description: string; asset_id: string; asset_entry_kind: string; project_id: string; debt_id: string; payer_id: string; transfer_account_id: string; learn: boolean; ai: boolean }> | null }
 export interface Rule { id: string; pattern: string; kind: 'despesa' | 'receita'; category_id: string | null; description: string | null; asset_id: string | null; asset_entry_kind: string | null; project_id: string | null; debt_id: string | null; payer_id: string | null; transfer_account_id: string | null; auto: boolean; hits: number }
 
 export const ACCOUNT_KINDS: Record<string, string> = { corrente: 'Conta corrente', poupanca: 'Poupança', cartao: 'Cartão de crédito', investimento: 'Conta investimento', carteira: 'Dinheiro / carteira', outro: 'Outra' }
@@ -93,7 +93,13 @@ export function position(asset: Pick<Asset, 'status' | 'current_value_cents'>, e
 
 // ------------------------------------------------------------------ leitura de extratos
 export interface ParsedLine { posted_on: string; description: string; amount_cents: number; fitid: string }
-export interface Parsed { lines: ParsedLine[]; bank?: string | null; account_ref?: string | null }
+export interface Parsed {
+  lines: ParsedLine[]; bank?: string | null; account_ref?: string | null
+  /** Dados da conta lidos do arquivo (para cadastrar a conta direto na importação). */
+  bank_code?: string | null; agency?: string | null; account_number?: string | null; account_kind?: string | null
+  /** Saldo antes do primeiro lançamento (lido ou estimado) e saldo final, em centavos. */
+  opening_cents?: number | null; closing_cents?: number | null
+}
 
 export function decodeFile(buf: ArrayBuffer) {
   const utf = new TextDecoder('utf-8').decode(buf)
@@ -112,6 +118,24 @@ export function withFitids(lines: Omit<ParsedLine, 'fitid'>[], prefix: string): 
   })
 }
 
+/** Banco, agência, conta, tipo e saldos do cabeçalho do OFX. Saldo inicial = saldo final − soma dos lançamentos. */
+function ofxAccount(text: string, sum: number): Partial<Parsed> {
+  const tag = (t: string) => text.match(new RegExp(`<${t}>([^<\r\n]*)`, 'i'))?.[1]?.trim() ?? ''
+  const isCard = /<CREDITCARDMSGSRSV1>|<CCACCTFROM>/i.test(text)
+  const type = tag('ACCTTYPE').toUpperCase()
+  const code = tag('BANKID').replace(/\D/g, '')
+  const bal = text.match(/<LEDGERBAL>[\s\S]*?<BALAMT>([^<\r\n]*)/i)?.[1]?.trim() ?? ''
+  const closing = bal ? Math.round(Number(bal.replace(',', '.')) * 100) : NaN
+  return {
+    bank_code: code ? code.slice(-3).padStart(3, '0') : null,
+    agency: tag('BRANCHID') || null,
+    account_number: tag('ACCTID') || null,
+    account_kind: isCard ? 'cartao' : type === 'SAVINGS' ? 'poupanca' : type === 'MONEYMRKT' ? 'investimento' : 'corrente',
+    closing_cents: Number.isFinite(closing) ? closing : null,
+    opening_cents: Number.isFinite(closing) ? closing - sum : null,
+  }
+}
+
 export function parseOFX(text: string): Parsed {
   const tag = (block: string, t: string) => block.match(new RegExp(`<${t}>([^<\\r\\n]*)`, 'i'))?.[1]?.trim() ?? ''
   const blocks = text.split(/<STMTTRN>/i).slice(1).map((b) => b.split(/<\/STMTTRN>/i)[0])
@@ -128,6 +152,7 @@ export function parseOFX(text: string): Parsed {
   return {
     lines: raw.map((l) => (l.fitid ? { ...l, fitid: `ofx:${l.fitid}:${l.posted_on}:${l.amount_cents}` } : ids[i++])),
     bank: tag(text, 'ORG') || tag(text, 'BANKID') || null, account_ref: tag(text, 'ACCTID') || null,
+    ...ofxAccount(text, raw.reduce((s, l) => s + l.amount_cents, 0)),
   }
 }
 

@@ -22,11 +22,17 @@ const DEBT_KINDS = ['financiamento_imovel', 'financiamento_veiculo', 'emprestimo
 
 const STATEMENT_SCHEMA = {
   type: 'object', additionalProperties: false,
-  required: ['is_statement', 'bank', 'account_ref', 'period_start', 'period_end', 'lines'],
+  required: ['is_statement', 'bank', 'bank_code', 'agency', 'account_number', 'account_kind', 'account_ref', 'opening_balance', 'closing_balance', 'period_start', 'period_end', 'lines'],
   properties: {
     is_statement: { type: 'boolean', description: 'false se não for extrato bancário ou fatura de cartão.' },
     bank: { type: 'string', description: 'Nome do banco; vazio se não houver.' },
+    bank_code: { type: 'string', description: 'Código do banco com 3 dígitos (ex.: 001, 104, 237, 341, 756); vazio se não aparecer nem for óbvio pelo nome.' },
+    agency: { type: 'string', description: 'Número da agência como aparece (ex.: 0957 ou 0957-1); vazio se não houver.' },
+    account_number: { type: 'string', description: 'Número da conta com dígito (ex.: 6236-7) ou final do cartão; vazio se não houver.' },
+    account_kind: { type: 'string', enum: ['corrente', 'poupanca', 'cartao', 'investimento', 'outro'], description: 'Tipo: conta corrente, poupança, fatura de cartão, conta investimento.' },
     account_ref: { type: 'string', description: 'Agência/conta ou final do cartão, como aparece; vazio se não houver.' },
+    opening_balance: { type: 'string', description: 'Saldo ANTERIOR (antes do primeiro lançamento), em reais com sinal, ex.: "-125.40"; vazio se o extrato não mostrar.' },
+    closing_balance: { type: 'string', description: 'Saldo FINAL do período, em reais com sinal; vazio se não mostrar.' },
     period_start: { type: 'string', description: 'AAAA-MM-DD ou vazio.' },
     period_end: { type: 'string', description: 'AAAA-MM-DD ou vazio.' },
     lines: {
@@ -90,7 +96,8 @@ const STATEMENT_SYSTEM = `Você transcreve extratos bancários e faturas de cart
 - Uma linha por lançamento. Ignore linhas de saldo ("SALDO ANTERIOR", "SALDO DO DIA", "S A L D O"), totais e cabeçalhos.
 - Valor com sinal: débito/saída/compra/pagamento negativo; crédito/entrada positivo. Em fatura de cartão, compras são negativas e pagamentos da fatura positivos.
 - Datas em AAAA-MM-DD. Se o extrato só mostra dia/mês, use o ano do período.
-- Mantenha a descrição como está no documento. Não invente lançamentos.`
+- Mantenha a descrição como está no documento. Não invente lançamentos.
+- Leia o cabeçalho: banco, agência, número da conta e tipo de conta. Leia o "SALDO ANTERIOR" (saldo de abertura) e o saldo final, se aparecerem. Não calcule nem invente saldos: deixe vazio se não estiver escrito.`
 
 const IRPF_SYSTEM = `Você transcreve a Declaração de Imposto de Renda Pessoa Física (Receita Federal do Brasil).
 Leia as fichas "Declaração de Bens e Direitos" e "Dívidas e Ônus Reais". Para cada item, transcreva o grupo/código,
@@ -159,7 +166,13 @@ Deno.serve(async (req) => {
     if (!out.is_statement) return json({ error: 'Não encontrei um extrato bancário nesse PDF.' }, 422)
     const lines = (out.lines ?? []).map((l: Record<string, unknown>) => ({ date: date(l.date), description: str(l.description), amount_cents: cents(l.amount) }))
       .filter((l: { date: string | null; description: string | null; amount_cents: number }) => l.date && l.description && l.amount_cents !== 0)
-    return json({ bank: str(out.bank), account_ref: str(out.account_ref), period_start: date(out.period_start), period_end: date(out.period_end), lines })
+    const bal = (v: unknown) => { const t = String(v ?? '').trim(); if (!t) return null; const n = Number(t.replace(/[^\d,.-]/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.')); return Number.isFinite(n) ? Math.round(n * 100) : null }
+    return json({
+      bank: str(out.bank), bank_code: /^\d{3}$/.test(String(out.bank_code ?? '')) ? out.bank_code : null, agency: str(out.agency), account_number: str(out.account_number),
+      account_kind: ['corrente', 'poupanca', 'cartao', 'investimento', 'outro'].includes(String(out.account_kind)) ? out.account_kind : null,
+      account_ref: str(out.account_ref), opening_cents: bal(out.opening_balance), closing_cents: bal(out.closing_balance),
+      period_start: date(out.period_start), period_end: date(out.period_end), lines,
+    })
   }
   if (!out.is_irpf) return json({ error: 'Não encontrei uma declaração de Imposto de Renda nesse PDF.' }, 422)
   const assets = (out.assets ?? []).map((a: Record<string, unknown>) => ({
