@@ -1,4 +1,4 @@
-import { HeartPulse, Pencil, X } from 'lucide-react'
+import { ChevronDown, HeartPulse, Pencil, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
@@ -158,26 +158,38 @@ export function HealthProfileForm({ owner, profile, weight, onDone, basicsOnly =
 export function HealthProfileCard({ owner, readOnly, compact = false }: { owner: string; readOnly: boolean; compact?: boolean }) {
   const { profile: p, weight, reload } = useHealthProfile(owner)
   const [edit, setEdit] = useState(false)
+  // Fechada por padrão para não ocupar a tela; toque no título abre.
+  const [open, setOpen] = useState(false)
   if (p === undefined) return null
   const a = age(p?.birth_date ?? null)
   const basics = [a != null && `${a} anos`, p?.sex, p?.height_cm && `${String(p.height_cm).replace('.', ',')} cm`, weight && `${String(weight).replace('.', ',')} kg`].filter(Boolean).join(' · ')
   const fam = (p?.family_history ?? []).map((x) => (x.who ? `${x.condition} (${x.who})` : x.condition))
+  const expanded = open || edit
   return (
-    <section className="card">
-      <div className="flex items-center gap-2"><HeartPulse className="size-5 text-rose-500" /><h3 className="flex-1 text-sm font-semibold">Minha anamnese <span className="font-normal text-stone-500">· vale para todos os módulos</span></h3>
-        {!readOnly && !edit && (compact
+    <section className="card !py-3">
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={() => setOpen(!open)} aria-expanded={expanded} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          <HeartPulse className="size-5 shrink-0 text-rose-500" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold">Minha anamnese</span>
+            {!expanded && <span className="block truncate text-xs text-stone-500">{basics || (readOnly ? 'Não preenchida' : 'Toque para preencher')}</span>}
+          </span>
+          <ChevronDown className={`size-4 shrink-0 text-stone-400 transition ${expanded ? 'rotate-180' : ''}`} />
+        </button>
+        {expanded && !readOnly && !edit && (compact
           ? <Link to="/app/saude?aba=resumo" className="btn-ghost !px-2 !py-1 text-xs"><Pencil className="size-3.5" /> Editar</Link>
           : <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => setEdit(true)}><Pencil className="size-3.5" /> {p ? 'Editar' : 'Preencher'}</button>)}
       </div>
-      {edit ? <div className="mt-3"><HealthProfileForm owner={owner} profile={p} weight={weight} onDone={(s) => { setEdit(false); if (s) void reload() }} /></div> : (
-        <div className="mt-1 space-y-0.5 text-sm">
+      {expanded && (edit ? <div className="mt-3"><HealthProfileForm owner={owner} profile={p} weight={weight} onDone={(s) => { setEdit(false); if (s) void reload() }} /></div> : (
+        <div className="mt-2 space-y-0.5 text-sm">
+          <p className="text-xs text-stone-500">Vale para todos os módulos.</p>
           <div>{basics || <span className="text-stone-500">{readOnly ? 'Não preenchida.' : 'Preencha nascimento, altura e peso: valem para as contas de dieta e exercícios.'}</span>}</div>
           {fam.length > 0 && <div><span className="text-stone-500">Família:</span> {fam.join(', ')}</div>}
           {!compact && (p?.conditions?.length ?? 0) > 0 && <div><span className="text-stone-500">Condições:</span> {p!.conditions.join(', ')}</div>}
           {(p?.allergies?.length ?? 0) > 0 && <div><span className="text-stone-500">Alergias:</span> {p!.allergies.join(', ')}</div>}
           {(p?.dietary_restrictions?.length ?? 0) > 0 && <div><span className="text-stone-500">Alimentação:</span> {p!.dietary_restrictions.join(', ')}</div>}
         </div>
-      )}
+      ))}
     </section>
   )
 }

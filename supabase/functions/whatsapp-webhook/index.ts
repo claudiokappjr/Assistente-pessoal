@@ -11,7 +11,7 @@
 //   SITE_URL                  endereço do app (para os links)
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { MAX_TEXT, processMessage } from '../_shared/assistant.ts'
+import { IMAGE_TYPES, MAX_TEXT, processMessage, type ImageInput } from '../_shared/assistant.ts'
 
 const GRAPH = `https://graph.facebook.com/${Deno.env.get('WHATSAPP_GRAPH_VERSION') ?? 'v25.0'}`
 const SITE = Deno.env.get('SITE_URL') ?? 'https://assistente-pessoal-pink.vercel.app'
@@ -68,6 +68,25 @@ const sendButtons = (to: string, body: string, buttons: { id: string; title: str
     interactive: { type: 'button', body: { text: body.slice(0, 1000) }, action: { buttons: buttons.map((b) => ({ type: 'reply', reply: b })) } },
   })
 
+// ------------------------------------------------------------------ fotos recebidas
+/** Baixa a foto enviada no WhatsApp (via Graph API) e devolve em base64. */
+async function downloadImage(mediaId: string): Promise<ImageInput | undefined> {
+  try {
+    const token = Deno.env.get('WHATSAPP_TOKEN')
+    const meta = await fetch(`${GRAPH}/${mediaId}`, { headers: { Authorization: `Bearer ${token}` } }).then((r) => r.json()) as { url?: string; mime_type?: string; file_size?: number }
+    if (!meta.url || !IMAGE_TYPES.includes(String(meta.mime_type)) || Number(meta.file_size ?? 0) > 5_000_000) return undefined
+    const res = await fetch(meta.url, { headers: { Authorization: `Bearer ${token}` } })
+    if (!res.ok) return undefined
+    const bytes = new Uint8Array(await res.arrayBuffer())
+    let bin = ''
+    for (let i = 0; i < bytes.length; i += 0x8000) bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+    return { media_type: String(meta.mime_type), data: btoa(bin) }
+  } catch (e) {
+    console.error('whatsapp foto', e instanceof Error ? e.message : e)
+    return undefined
+  }
+}
+
 // ------------------------------------------------------------------ número → usuário
 /** Celulares do Brasil às vezes chegam sem o 9 (55 + DDD + 8 dígitos). Testa as duas formas. */
 function phoneVariants(waId: string) {
@@ -93,6 +112,7 @@ async function findIdentity(waId: string) {
 interface WaMessage {
   from: string; id: string; type: string
   text?: { body: string }
+  image?: { id: string; mime_type?: string; caption?: string }
   interactive?: { type: string; button_reply?: { id: string; title: string } }
   button?: { payload: string; text: string }
 }
@@ -153,13 +173,21 @@ async function handle(m: WaMessage) {
     return
   }
 
-  // 3) Por enquanto o canal entende só texto (sem fingir que leu áudio ou foto).
-  if (m.type !== 'text' || !text) {
-    return sendText(to, 'Por enquanto eu entendo só mensagens de texto por aqui. Áudios, fotos e PDFs: use o app (exames e receitas vão na aba Saúde).')
+  // 3) Texto e fotos. Áudio ainda não (transcrição tem custo): sugerimos ditar pelo teclado.
+  let image: ImageInput | undefined
+  let caption = text
+  if (m.type === 'image' && m.image?.id) {
+    image = await downloadImage(m.image.id)
+    caption = m.image.caption?.trim() ?? ''
+    if (!image) return sendText(to, 'Não consegui abrir essa foto. Mande em JPG ou PNG, ou tente de novo.')
+  } else if (m.type === 'audio') {
+    return sendText(to, 'Ainda não entendo áudio por aqui. Dica: toque no microfone do teclado do celular e dite a mensagem, que ela vai como texto.')
+  } else if (m.type !== 'text' || !text) {
+    return sendText(to, 'Por enquanto eu entendo texto e fotos (prato, nota fiscal, comprovante, print do treino). PDFs de exames e extratos: use o app.')
   }
-  if (text.length > MAX_TEXT) return sendText(to, `Mensagem muito longa. Mande em partes de até ${MAX_TEXT} caracteres.`)
+  if (caption.length > MAX_TEXT) return sendText(to, `Mensagem muito longa. Mande em partes de até ${MAX_TEXT} caracteres.`)
 
-  const r = await processMessage(db, userId, { text, channel: 'whatsapp', externalId: m.id })
+  const r = await processMessage(db, userId, { text: caption, channel: 'whatsapp', externalId: m.id, image })
   if (r.body.duplicate) return
   if (r.status !== 200) return sendText(to, String(r.body.error ?? 'Não consegui processar agora. Tente de novo em instantes.'))
 

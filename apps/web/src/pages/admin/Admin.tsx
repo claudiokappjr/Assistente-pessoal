@@ -1,5 +1,6 @@
 import { BadgeCheck, CircleDashed, CreditCard, ScrollText, Search, ShieldPlus, UserPlus, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
 import { Alert, EmptyState, PageHeader, Spinner, Stat } from '../../components/ui'
 import { formatDate, formatDateTime, roleLabel } from '../../lib/format'
@@ -19,17 +20,17 @@ export function AdminDashboardPage() {
       {error && <Alert>{error}</Alert>}
       {!stats ? <Spinner className="size-6" /> : (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-          <Stat label="Usuários" value={stats.usuarios} />
-          <Stat label="Novos (7 dias)" value={stats.novos_7_dias} />
-          <Stat label="Profissionais" value={stats.profissionais} />
-          <Stat label="Aguardando aprovação" value={stats.profissionais_pendentes} />
-          <Stat label="Vínculos ativos" value={stats.vinculos_ativos} />
-          <Stat label="Autorizações ativas" value={stats.consentimentos_ativos} />
-          <Stat label="Mensagens no mês" value={stats.mensagens_mes ?? 0} hint="Só a contagem; o conteúdo é privado" />
-          <Stat label="Falhas no mês" value={stats.mensagens_falha_mes ?? 0} />
+          <Stat label="Usuários" value={stats.usuarios} to="/admin/usuarios" />
+          <Stat label="Novos (7 dias)" value={stats.novos_7_dias} to="/admin/usuarios?filtro=novos" />
+          <Stat label="Profissionais" value={stats.profissionais} to="/admin/usuarios?filtro=profissionais" />
+          <Stat label="Aguardando aprovação" value={stats.profissionais_pendentes} to="/admin/usuarios?filtro=aprovacao" />
+          <Stat label="Vínculos ativos" value={stats.vinculos_ativos} to="/admin/vinculos" />
+          <Stat label="Autorizações ativas" value={stats.consentimentos_ativos} to="/admin/vinculos" />
+          <Stat label="Mensagens no mês" value={stats.mensagens_mes ?? 0} hint="Só a contagem; o conteúdo é privado" to="/admin/catalogo" />
+          <Stat label="Falhas no mês" value={stats.mensagens_falha_mes ?? 0} to="/admin/integracoes" />
         </div>
       )}
-      <p className="mt-6 text-sm text-stone-500">Receita e assinaturas entram com a Fase 3.</p>
+      <p className="mt-6 text-sm text-stone-500">Toque num quadro para ver o detalhe.</p>
     </div>
   )
 }
@@ -165,13 +166,22 @@ export function AdminUsersPage() {
   const { session } = useAuth()
   const [users, setUsers] = useState<AdminUser[] | null>(null)
   const [q, setQ] = useState('')
+  const [params, setParams] = useSearchParams()
+  const filtro = params.get('filtro') ?? ''
   const [error, setError] = useState('')
   const [editing, setEditing] = useState<AdminUser | null>(null)
   const [creating, setCreating] = useState(false)
   const load = useCallback(() => supabase.rpc('admin_list_users').then(({ data, error }) => error ? setError(errorMessage(error)) : setUsers(data as AdminUser[])), [])
   useEffect(() => { void load() }, [load])
 
-  const filtered = useMemo(() => (users ?? []).filter((u) => `${u.full_name} ${u.email}`.toLowerCase().includes(q.toLowerCase())), [users, q])
+  const filtered = useMemo(() => {
+    const week = Date.now() - 7 * 86400000
+    return (users ?? []).filter((u) => `${u.full_name} ${u.email}`.toLowerCase().includes(q.toLowerCase()))
+      .filter((u) => filtro === 'novos' ? new Date(u.created_at).getTime() >= week
+        : filtro === 'profissionais' ? u.roles.includes('professional')
+        : filtro === 'aprovacao' ? u.roles.includes('professional') && !u.professional_approved : true)
+  }, [users, q, filtro])
+  const FILTROS = [['', 'Todos'], ['novos', 'Novos (7 dias)'], ['profissionais', 'Profissionais'], ['aprovacao', 'Aguardando aprovação']] as const
 
   async function run(p: PromiseLike<{ error: unknown }>) {
     setError('')
@@ -191,6 +201,12 @@ export function AdminUsersPage() {
       <div className="relative mb-4 max-w-sm">
         <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-stone-400" />
         <input className="input pl-9" placeholder="Buscar por nome ou e-mail" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      <div className="mb-4 flex flex-wrap gap-1.5">
+        {FILTROS.map(([k, l]) => (
+          <button key={k} onClick={() => setParams(k ? { filtro: k } : {}, { replace: true })}
+            className={`rounded-full border px-3 py-1 text-xs font-medium ${filtro === k ? 'border-brand-600 bg-brand-50 text-brand-800 dark:bg-brand-900/30 dark:text-brand-200' : 'border-stone-300 dark:border-stone-700'}`}>{l}</button>
+        ))}
       </div>
       {!users ? <Spinner className="size-6" /> : (
         <div className="space-y-2">

@@ -523,6 +523,13 @@ insert into public.exercise_logs (id, activity, duration_min) values ('60000000-
 insert into public.exercise_logs (id, activity) values ('60000000-0000-0000-0000-000000000005', 'Yoga');
 select test.ok((select kcal_status from public.exercise_logs where id = '60000000-0000-0000-0000-000000000004') = 'pendente'
   and (select kcal_status from public.exercise_logs where id = '60000000-0000-0000-0000-000000000005') = 'sem_duracao', 'Treino com duração é estimado; sem duração aguarda');
+-- Treino só com séries: duração estimada pelas séries
+insert into public.exercise_logs (id, activity, sets, reps) values ('60000000-0000-0000-0000-0000000000e1', 'Supino', 3, 10);
+select test.ok((select duration_min = 6 and duration_estimated and kcal_status = 'pendente' from public.exercise_logs where id = '60000000-0000-0000-0000-0000000000e1'), 'Treino só com séries ganha duração estimada e é calculado');
+update public.exercise_logs set duration_min = 15 where id = '60000000-0000-0000-0000-0000000000e1';
+select test.ok((select duration_min = 15 and not duration_estimated from public.exercise_logs where id = '60000000-0000-0000-0000-0000000000e1'), 'Duração informada pela pessoa substitui a estimada');
+delete from public.exercise_logs where id = '60000000-0000-0000-0000-0000000000e1';
+
 insert into public.wellness_goals (weight_kg, kcal_day, exercise_minutes_month) values (80, 2200, 600);
 select test.ok((select kcal_day from public.wellness_goals) = 2200, 'Dono define as próprias metas');
 select test.fails($$insert into public.wellness_goals (owner_id, kcal_day) values ('00000000-0000-0000-0000-00000000000d', 2000)$$, 'Não cria metas em nome de outro');

@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, CircleHelp, ExternalLink, Inbox, Pencil, RotateCw, Send, Sparkles, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Camera, Check, CircleHelp, ExternalLink, Inbox, Mic, Pencil, RotateCw, Send, Sparkles, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
@@ -80,16 +80,36 @@ function fieldValue(key: string, v: unknown): string {
   return String(v)
 }
 
-export function Composer({ onSent, autoFocus }: { onSent?: () => void; autoFocus?: boolean }) {
+/** Reduz a foto (máx. 1280 px, JPEG) antes de enviar: mais rápido e mais barato. */
+async function shrinkImage(file: File): Promise<{ media_type: string; data: string; preview: string }> {
+  const url = URL.createObjectURL(file)
+  try {
+    const img = await new Promise<HTMLImageElement>((ok, fail) => { const i = new Image(); i.onload = () => ok(i); i.onerror = fail; i.src = url })
+    const scale = Math.min(1, 1280 / Math.max(img.width, img.height))
+    const c = document.createElement('canvas')
+    c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale)
+    c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
+    const dataUrl = c.toDataURL('image/jpeg', 0.8)
+    return { media_type: 'image/jpeg', data: dataUrl.split(',')[1], preview: dataUrl }
+  } finally { URL.revokeObjectURL(url) }
+}
+
+// Ditado por voz do próprio navegador (grátis; funciona no Chrome/Android e no Safari do iPhone).
+type SpeechRec = { lang: string; interimResults: boolean; continuous: boolean; start: () => void; stop: () => void; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onend: (() => void) | null; onerror: (() => void) | null }
+const SpeechCtor = (typeof window !== 'undefined' ? ((window as unknown as { SpeechRecognition?: new () => SpeechRec; webkitSpeechRecognition?: new () => SpeechRec }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: new () => SpeechRec }).webkitSpeechRecognition) : undefined)
+
+export function Composer({ onSent, autoFocus, compact = false }: { onSent?: () => void; autoFocus?: boolean; compact?: boolean }) {
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ kind: 'error' | 'success' | 'info'; text: string } | null>(null)
+  const [photo, setPhoto] = useState<{ media_type: string; data: string; preview: string } | null>(null)
+  const [listening, setListening] = useState<SpeechRec | null>(null)
 
   async function send(e?: FormEvent) {
     e?.preventDefault()
-    if (!text.trim() || busy) return
+    if ((!text.trim() && !photo) || busy) return
     setBusy(true); setMsg(null)
-    const { data, error } = await supabase.functions.invoke('assistant-process', { body: { text } })
+    const { data, error } = await supabase.functions.invoke('assistant-process', { body: { text, ...(photo ? { image: { media_type: photo.media_type, data: photo.data } } : {}) } })
     setBusy(false)
     if (error) {
       let detail = errorMessage(error)
@@ -98,26 +118,51 @@ export function Composer({ onSent, autoFocus }: { onSent?: () => void; autoFocus
       onSent?.()
       return
     }
-    setText('')
+    setText(''); setPhoto(null)
     setMsg({ kind: 'success', text: data?.reply ?? 'Mensagem processada.' })
     onSent?.()
   }
 
+  async function pick(f: File | undefined) {
+    if (!f) return
+    if (!f.type.startsWith('image/')) return setMsg({ kind: 'error', text: 'Envie uma foto (JPG, PNG). PDFs de exames e extratos vão na Saúde e nas Finanças.' })
+    try { setPhoto(await shrinkImage(f)) } catch { setMsg({ kind: 'error', text: 'Não consegui abrir essa foto. Tente tirar print e enviar o print.' }) }
+  }
+
+  function dictate() {
+    if (listening) { listening.stop(); return }
+    if (!SpeechCtor) return setMsg({ kind: 'info', text: 'Seu navegador não tem ditado. Dica: toque no microfone do teclado do celular e fale.' })
+    const r = new SpeechCtor()
+    r.lang = 'pt-BR'; r.interimResults = false; r.continuous = false
+    r.onresult = (ev) => { const t = Array.from(ev.results).map((x) => x[0].transcript).join(' '); setText((old) => (old ? `${old} ${t}` : t)) }
+    r.onend = () => setListening(null)
+    r.onerror = () => { setListening(null); setMsg({ kind: 'info', text: 'Não consegui ouvir. Verifique a permissão do microfone ou use o microfone do teclado.' }) }
+    setListening(r); r.start()
+  }
+
   return (
-    <form onSubmit={send} className="card !p-3">
+    <form onSubmit={send} className={compact ? '' : 'card !p-3'}>
       <textarea
         className="w-full resize-none bg-transparent px-2 py-1.5 text-[15px] outline-none placeholder:text-stone-400"
         rows={3}
         maxLength={4000}
         autoFocus={autoFocus}
-        placeholder='Ex.: "Paguei R$ 120 na academia e fiz 40 minutos de musculação"'
+        placeholder={photo ? 'Quer dizer algo sobre a foto? (opcional)' : 'Ex.: "Paguei R$ 120 na academia e fiz 40 minutos de musculação"'}
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) void send() }}
       />
-      <div className="flex items-center justify-between gap-2 border-t border-stone-100 pt-2 dark:border-stone-800">
-        <span className="px-2 text-xs text-stone-400">A IA propõe; você confirma.</span>
-        <button className="btn-primary !py-2" disabled={busy || !text.trim()}>
+      {photo && (
+        <div className="relative mb-2 ml-2 inline-block">
+          <img src={photo.preview} alt="Foto para registrar" className="h-20 rounded-xl border-2 border-stone-200 object-cover" />
+          <button type="button" aria-label="Tirar foto" className="absolute -right-2 -top-2 rounded-full bg-white p-0.5 shadow" onClick={() => setPhoto(null)}><X className="size-4" /></button>
+        </div>
+      )}
+      <div className="flex items-center gap-1.5 border-t border-stone-100 pt-2 dark:border-stone-800">
+        <button type="button" onClick={dictate} aria-label={listening ? 'Parar ditado' : 'Falar'} className={`btn-outline !p-2 ${listening ? 'animate-pulse !bg-rose-100 !text-rose-700' : ''}`}><Mic className="size-4" /></button>
+        <label aria-label="Foto" className="btn-outline cursor-pointer !p-2"><Camera className="size-4" /><input type="file" accept="image/*" className="hidden" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = '' }} /></label>
+        <span className="flex-1 truncate px-1 text-xs text-stone-400">{listening ? 'Ouvindo… fale e toque de novo para parar' : 'Fale, escreva ou mande foto. Você confirma.'}</span>
+        <button className="btn-primary !py-2" disabled={busy || (!text.trim() && !photo)}>
           {busy ? <><Spinner /> Organizando…</> : <><Send className="size-4" /> Enviar</>}
         </button>
       </div>

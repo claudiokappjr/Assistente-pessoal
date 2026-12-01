@@ -7,6 +7,7 @@ import { UpdateButton } from './UpdateButton'
 import { GameChip, GameProvider } from '../game/GameProvider'
 import { GuideTab } from '../game/GuideTab'
 import { PlanBanner } from './MyPlan'
+import { QuickRegister } from './QuickRegister'
 import { BasicsPrompt } from '../modules/wellness/HealthProfile'
 import { DailyPhrase } from '../modules/mystic/MysticPage'
 import { useEffect, useState } from 'react'
@@ -210,6 +211,7 @@ export function AppLayout({ area }: { area: Area }) {
           {mobileItems.slice(2, 4).map((i) => <MobileLink key={i.to} item={i} count={countFor(i)} />)}
         </nav>
         <GuideTab />
+        {area === 'app' && accountLoaded && hasActiveSubscription && <QuickRegister />}
       </div>
     </div>
     </GameProvider>

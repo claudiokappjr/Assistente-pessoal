@@ -249,7 +249,7 @@ export function GuideTab() {
         <ListChecks className="size-4 rotate-90" /> Passo a passo
       </button>
       <button onClick={() => setOpen(true)} aria-label="Passo a passo"
-        className="fixed bottom-20 right-3 z-30 flex items-center gap-1 rounded-full border-2 border-ink bg-sun px-3 py-1.5 text-xs font-bold text-ink shadow-[2px_2px_0_0_var(--color-ink)] lg:hidden">
+        className="fixed bottom-20 left-3 z-30 flex items-center gap-1 rounded-full border-2 border-ink bg-sun px-3 py-1.5 text-xs font-bold text-ink shadow-[2px_2px_0_0_var(--color-ink)] lg:hidden">
         <ListChecks className="size-4" /> Passo a passo
       </button>
 

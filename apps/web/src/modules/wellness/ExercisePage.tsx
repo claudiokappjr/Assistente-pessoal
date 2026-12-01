@@ -14,11 +14,76 @@ import { HealthProfileCard } from './HealthProfile'
 
 interface ExRow {
   id: string; activity: string; performed_on: string; duration_min: number | null; kcal: number | null; met: number | null
-  intensity: string | null; kcal_status: string | null
+  intensity: string | null; kcal_status: string | null; duration_estimated?: boolean | null
 }
 const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
 const pad = (v: number) => String(v).padStart(2, '0')
 const n = (v: number | null | undefined) => Number(v ?? 0)
+
+/** Retorno do desempenho: último treino x média x o necessário, e o que fazer para bater a meta (regras simples, sem IA). */
+function Coach({ rows, goals, elapsed, daysInMonth, isCurrent }: {
+  rows: ExRow[]; goals: { exercise_minutes_month: number | null; exercise_days_month: number | null; exercise_kcal_month: number | null } | null
+  elapsed: number; daysInMonth: number; isCurrent: boolean
+}) {
+  if (!rows.length) return null
+  // Um treino = tudo o que foi feito no mesmo dia (vários exercícios somam).
+  const byDay = new Map<string, { date: string; min: number; kcal: number; acts: string[]; est: boolean; intensity: string | null }>()
+  for (const r of rows) {
+    const d = byDay.get(r.performed_on) ?? { date: r.performed_on, min: 0, kcal: 0, acts: [], est: false, intensity: null }
+    d.min += n(r.duration_min); d.kcal += n(r.kcal); d.acts.push(r.activity); d.est ||= !!r.duration_estimated; d.intensity ??= r.intensity
+    byDay.set(r.performed_on, d)
+  }
+  const sessions = [...byDay.values()].sort((a, b) => (a.date < b.date ? 1 : -1))
+  const lastS = sessions[0]
+  const last = { activity: lastS.acts.length > 2 ? `${lastS.acts.slice(0, 2).join(', ')} e mais ${lastS.acts.length - 2}` : lastS.acts.join(' e '), performed_on: lastS.date, duration_min: lastS.min, kcal: lastS.kcal, intensity: lastS.intensity }
+  const minutes = rows.reduce((s, r) => s + n(r.duration_min), 0)
+  const kcal = rows.reduce((s, r) => s + n(r.kcal), 0)
+  const days = sessions.length
+  const avgMin = minutes / days
+  const left = Math.max(0, daysInMonth - elapsed)
+  const gMin = goals?.exercise_minutes_month ?? null, gDays = goals?.exercise_days_month ?? null, gKcal = goals?.exercise_kcal_month ?? null
+  // Quantos treinos ainda cabem: o que falta da meta de dias, ou ~3 por semana.
+  const sessionsLeft = Math.max(1, gDays ? Math.max(0, gDays - days) : Math.round((left / 7) * 3))
+  const needMin = gMin ? Math.max(0, gMin - minutes) : 0
+  const needKcal = gKcal ? Math.max(0, gKcal - kcal) : 0
+  const perSessionMin = needMin / sessionsLeft
+  const kcalPerMin = minutes > 0 ? kcal / minutes : 0
+  const tips: string[] = []
+  if (gMin && needMin > 0 && isCurrent) tips.push(`Faltam ${fmtInt(needMin)} min: com ${sessionsLeft} treino(s) até o fim do mês, faça cerca de ${fmtInt(perSessionMin)} min por treino.`)
+  if (gMin && needMin > 0 && n(last.duration_min) < perSessionMin) tips.push(`Seu último treino teve ${fmtInt(n(last.duration_min))} min. Com mais ${fmtInt(perSessionMin - n(last.duration_min))} min ele já estaria no ritmo da meta.`)
+  if (gDays && days < gDays && isCurrent) tips.push(`Faltam ${gDays - days} dia(s) de treino. Mesmo um treino curto de 20 min conta: tente encaixar nos dias livres da semana.`)
+  if (gKcal && needKcal > 0 && kcalPerMin > 0) {
+    const minNeeded = needKcal / kcalPerMin
+    tips.push(`Para o gasto de ${fmtInt(gKcal)} kcal, no seu ritmo atual (~${(Math.round(kcalPerMin * 10) / 10).toLocaleString('pt-BR')} kcal/min) faltam ~${fmtInt(minNeeded)} min.${last.intensity !== 'intensa' ? ' Subir a intensidade (ex.: caminhada rápida em vez de leve, menos descanso entre séries) gasta mais no mesmo tempo.' : ''}`)
+  }
+  if (!tips.length && (gMin || gDays || gKcal)) tips.push('Você está no ritmo ou acima da meta. Mantenha a constância e respeite o descanso entre treinos intensos.')
+  if (!gMin && !gDays && !gKcal) tips.push('Defina suas metas (botão Metas) para receber o quanto falta e como chegar lá.')
+
+  const bars = [
+    { label: 'Último treino', v: n(last.duration_min), cls: 'bg-brand-500' },
+    { label: 'Média do mês', v: avgMin, cls: 'bg-sky-400' },
+    ...(gMin && needMin > 0 ? [{ label: 'Necessário por treino', v: perSessionMin, cls: 'bg-emerald-500' }] : []),
+  ]
+  const max = Math.max(1, ...bars.map((b) => b.v))
+  return (
+    <section className="card">
+      <h3 className="mb-1 text-sm font-semibold">Como foi e o que fazer para bater a meta</h3>
+      <p className="mb-2 text-xs text-stone-500">Último: {last.activity} em {last.performed_on.slice(8, 10)}/{last.performed_on.slice(5, 7)} · {lastS.est ? '~' : ''}{fmtInt(n(last.duration_min))} min{last.kcal ? ` · ${fmtInt(n(last.kcal))} kcal` : ''}{last.intensity ? ` · ${last.intensity}` : ''}</p>
+      <div className="space-y-1.5">
+        {bars.map((b) => (
+          <div key={b.label} className="grid grid-cols-[120px_1fr_56px] items-center gap-2 text-xs">
+            <span>{b.label}</span>
+            <span className="h-3 overflow-hidden rounded-full bg-stone-200 dark:bg-stone-800"><span className={`block h-full ${b.cls}`} style={{ width: `${(b.v / max) * 100}%` }} /></span>
+            <span className="text-right tabular-nums">{fmtInt(b.v)} min</span>
+          </div>
+        ))}
+      </div>
+      <ul className="mt-3 space-y-1 text-sm">{tips.map((t, i) => <li key={i} className="flex gap-2"><span>💡</span><span>{t}</span></li>)}</ul>
+      {lastS.est && <p className="mt-2 text-[11px] text-stone-400">~ Duração estimada pelas séries (cerca de 2 min por série com descanso). Informe o tempo real no registro para ficar mais preciso.</p>}
+      <p className="mt-2 text-[11px] text-stone-400">Sugestões automáticas e gerais. Respeite seus limites e, se tiver alguma condição de saúde, siga a orientação do seu médico ou educador físico.</p>
+    </section>
+  )
+}
 
 function Contribution({ rows, goalMin, goalKcal, consumed }: { rows: ExRow[]; goalMin: number | null; goalKcal: number | null; consumed: number }) {
   const shown = useShown(150)
@@ -37,7 +102,7 @@ function Contribution({ rows, goalMin, goalKcal, consumed }: { rows: ExRow[]; go
           {[...rows].sort((a, b) => n(b.kcal) - n(a.kcal)).slice(0, 8).map((r, i) => (
             <li key={r.id}>
               <div className="mb-1 flex items-baseline justify-between gap-2 text-sm">
-                <span className="truncate"><b className="font-medium">{r.activity}</b> <span className="text-xs text-stone-500">{r.performed_on.split('-').reverse().slice(0, 2).join('/')} · {r.duration_min ?? '?'} min</span></span>
+                <span className="truncate"><b className="font-medium">{r.activity}</b> <span className="text-xs text-stone-500">{r.performed_on.split('-').reverse().slice(0, 2).join('/')} · {r.duration_estimated ? '~' : ''}{r.duration_min ?? '?'} min</span></span>
                 <span className="shrink-0 text-xs tabular-nums text-stone-500">
                   {r.kcal_status === 'pendente' ? 'calculando…' : r.kcal != null ? `${fmtInt(n(r.kcal))} kcal` : 'sem duração'}
                   {goalMin && r.duration_min ? ` · ${Math.round((r.duration_min / goalMin) * 100)}% da meta` : ''}
@@ -77,7 +142,7 @@ export function ExercisePage({ ownerId, embedded = false }: { ownerId?: string; 
 
   const load = useCallback(async () => {
     const [{ data }, { data: f }] = await Promise.all([
-      supabase.from('exercise_logs').select('id, activity, performed_on, duration_min, kcal, met, intensity, kcal_status').eq('owner_id', owner).gte('performed_on', start).lte('performed_on', end),
+      supabase.from('exercise_logs').select('id, activity, performed_on, duration_min, kcal, met, intensity, kcal_status, duration_estimated').eq('owner_id', owner).gte('performed_on', start).lte('performed_on', end),
       supabase.from('food_logs').select('kcal').eq('owner_id', owner).gte('logged_on', start).lte('logged_on', end),
     ])
     setRows((data ?? []) as ExRow[])
@@ -143,9 +208,6 @@ export function ExercisePage({ ownerId, embedded = false }: { ownerId?: string; 
 
       {rows === null || goals === undefined ? <Spinner className="size-6" /> : (
         <div className="mb-8 space-y-4">
-          <PlanCard goals={g} focus="treino" onEdit={readOnly ? undefined : () => setEditGoals(true)} />
-          <HealthProfileCard owner={owner} readOnly={readOnly} compact />
-<WeightCard owner={owner} readOnly={readOnly} compact />
           {!g?.exercise_minutes_month && !g?.exercise_kcal_month && !g?.exercise_days_month && !readOnly && (
             <button onClick={() => setEditGoals(true)} className="flex w-full items-center gap-2 rounded-2xl border border-dashed border-brand-300 p-3 text-left text-sm text-brand-800 dark:border-brand-800 dark:text-brand-200">
               <Sparkles className="size-4 shrink-0" /> Informe idade, peso, altura e objetivo: o sistema calcula sua meta de treino do mês e o plano semanal.
@@ -158,6 +220,8 @@ export function ExercisePage({ ownerId, embedded = false }: { ownerId?: string; 
             <Ring value={stats.days} goal={g?.exercise_days_month ?? null} label="Dias" unit="dias" size={112} stroke={11} color="text-sky-500" />
             <Ring value={stats.kcal} goal={g?.exercise_kcal_month ?? null} label="Calorias" unit="kcal" size={112} stroke={11} color="text-orange-500" />
           </div>
+
+          <Coach rows={rows} goals={g} elapsed={elapsed} daysInMonth={daysInMonth} isCurrent={isCurrent} />
 
           <section className="card">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -185,6 +249,9 @@ export function ExercisePage({ ownerId, embedded = false }: { ownerId?: string; 
               aClass={metric === 'min' ? 'fill-emerald-500' : 'fill-orange-400'} height={160} />
           </section>
 
+          <PlanCard goals={g} focus="treino" onEdit={readOnly ? undefined : () => setEditGoals(true)} />
+          <HealthProfileCard owner={owner} readOnly={readOnly} compact />
+          <WeightCard owner={owner} readOnly={readOnly} compact />
           <Contribution rows={rows} goalMin={g?.exercise_minutes_month ?? null} goalKcal={g?.exercise_kcal_month ?? null} consumed={consumed} />
 
           <div className="flex items-center justify-between gap-2">

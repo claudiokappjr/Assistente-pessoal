@@ -154,9 +154,9 @@ export function ProDashboardPage() {
       {!pro?.approved_at && <div className="mb-6"><PendingApproval /></div>}
       <div className="mb-6"><PlanCard /></div>
       <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="Clientes ativos" value={counts.active} />
-        <Stat label="Convites pendentes" value={counts.invited} />
-        <Stat label="Autorizações recebidas" value={counts.consents} hint="Módulos liberados pelos clientes" />
+        <Stat label="Clientes ativos" value={counts.active} to="/pro/clientes" />
+        <Stat label="Convites pendentes" value={counts.invited} to="/pro/clientes" />
+        <Stat label="Autorizações recebidas" value={counts.consents} hint="Módulos liberados pelos clientes" to="/pro/clientes" />
       </div>
       <div className="mt-6 grid gap-3 md:grid-cols-2">
         <TodayAppointments />

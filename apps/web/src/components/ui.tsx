@@ -1,4 +1,5 @@
-import { AlertCircle, CheckCircle2, Construction, Moon, Sun, type LucideIcon } from 'lucide-react'
+import { AlertCircle, CheckCircle2, ChevronRight, Construction, Moon, Sun, type LucideIcon } from 'lucide-react'
+import { Link } from 'react-router-dom'
 import { useEffect, useState, type ReactNode } from 'react'
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
@@ -84,12 +85,16 @@ export function Logo({ compact = false }: { compact?: boolean }) {
   )
 }
 
-export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) {
-  return (
-    <div className="card">
-      <div className="text-sm text-stone-500 dark:text-stone-400">{label}</div>
+/** Quadro de número. Com `to`, vira atalho: toque abre a tela com o detalhe. */
+export function Stat({ label, value, hint, to }: { label: string; value: ReactNode; hint?: string; to?: string }) {
+  const body = (
+    <>
+      <div className="flex items-start gap-1 text-sm text-stone-500 dark:text-stone-400"><span className="flex-1">{label}</span>{to && <ChevronRight className="size-4 shrink-0 text-stone-400" />}</div>
       <div className="mt-1 font-display text-3xl font-semibold tabular-nums">{value}</div>
       {hint && <div className="mt-1 text-xs text-stone-500">{hint}</div>}
-    </div>
+    </>
   )
+  return to
+    ? <Link to={to} className="card block transition hover:border-brand-300 active:scale-[0.98]">{body}</Link>
+    : <div className="card">{body}</div>
 }

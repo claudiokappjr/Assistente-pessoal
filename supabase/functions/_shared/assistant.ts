@@ -41,6 +41,7 @@ Regras:
 7. Perguntas: intent "pergunta", nenhum item; responda em "reply" que a consulta aos dados registrados estará disponível em breve. Não responda perguntas de conhecimento geral.
 8. "reply": uma frase curta, em português, resumindo o que foi entendido, para o usuário confirmar.
 9. "ambiguity": string vazia quando não houver dúvida.
+10. Fotos: se vier uma imagem, registre o que ela mostra. Prato de comida = refeição com os alimentos visíveis (porções estimadas). Nota fiscal, cupom, boleto ou comprovante = despesa com valor, data, estabelecimento e forma de pagamento se aparecerem. Print de relógio/app de treino = treino com atividade, duração e distância. Balança = peso. Se a foto não mostrar nada para registrar, intent "indefinido" e explique em "reply". Use a legenda, se houver, como contexto.
 
 Em "fields", informe pares campo/valor (valor sempre como texto). Campos sugeridos (use os que se aplicam):
 - financas: valor_centavos, data, descricao, categoria, forma_pagamento, vencimento, parcelas
@@ -116,7 +117,13 @@ function toData(fields: ClaudeItem['fields']): Record<string, unknown> {
   return out
 }
 
-async function callClaude(apiKey: string, model: string, system: string, text: string) {
+export interface ImageInput { media_type: string; data: string }
+export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp']
+
+async function callClaude(apiKey: string, model: string, system: string, text: string, image?: ImageInput) {
+  const content = image
+    ? [{ type: 'image', source: { type: 'base64', media_type: image.media_type, data: image.data } }, { type: 'text', text: text || 'Registre o que aparece nesta foto.' }]
+    : text
   const res = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': apiKey, 'anthropic-version': '2026-10-21', 'content-type': 'application/json' },
@@ -125,7 +132,7 @@ async function callClaude(apiKey: string, model: string, system: string, text: s
       max_tokens: 2000,
       system,
       output_config: { format: { type: 'json_schema', schema: SCHEMA } },
-      messages: [{ role: 'user', content: text }],
+      messages: [{ role: 'user', content }],
     }),
   })
   const body = await res.json()
@@ -149,7 +156,7 @@ export interface ProcessResult { status: number; body: Record<string, unknown> }
  */
 export async function processMessage(
   admin: SupabaseClient, userId: string,
-  opts: { text?: string; channel?: 'app' | 'whatsapp'; externalId?: string; reprocessId?: string },
+  opts: { text?: string; channel?: 'app' | 'whatsapp'; externalId?: string; reprocessId?: string; image?: ImageInput },
 ): Promise<ProcessResult> {
   const json = (body: Record<string, unknown>, status = 200) => ({ status, body })
   const user = { id: userId }
@@ -167,6 +174,7 @@ export async function processMessage(
     const { data: msg } = await admin.from('assistant_messages').select('*').eq('id', body.reprocess_message_id).eq('owner_id', user.id).maybeSingle()
     if (!msg) return json({ error: 'Mensagem não encontrada' }, 404)
     if (msg.status === 'processing') return json({ error: 'Mensagem já está sendo processada' }, 409)
+    if (msg.content_type === 'image') return json({ error: 'Fotos não ficam guardadas: envie a foto de novo.' }, 400)
     await admin.from('assistant_drafts').delete().eq('message_id', msg.id).eq('status', 'pending')
     await admin.from('assistant_messages').update({ status: 'processing', error: null }).eq('id', msg.id)
     messageId = msg.id
@@ -174,7 +182,10 @@ export async function processMessage(
     attempts = (msg.attempts ?? 0) + 1
   } else {
     text = (body.text ?? '').trim()
-    if (!text) return json({ error: 'Mensagem vazia' }, 400)
+    if (opts.image && (!IMAGE_TYPES.includes(opts.image.media_type) || !opts.image.data || opts.image.data.length > 8_000_000)) {
+      return json({ error: 'Foto inválida ou grande demais. Envie JPG, PNG ou WEBP de até 5 MB.' }, 400)
+    }
+    if (!text && !opts.image) return json({ error: 'Mensagem vazia' }, 400)
     if (text.length > MAX_TEXT) return json({ error: `Mensagem muito longa (máx. ${MAX_TEXT} caracteres)` }, 400)
 
     // Limite mensal conforme a assinatura ativa (o maior, se houver mais de uma).
@@ -188,7 +199,7 @@ export async function processMessage(
     if ((count ?? 0) >= limit) return json({ error: `Você atingiu o limite de ${limit} mensagens deste mês no seu plano.` }, 429)
 
     const { data: msg, error } = await admin.from('assistant_messages')
-      .insert({ owner_id: user.id, channel: opts.channel ?? 'app', external_id: opts.externalId ?? null, content_type: 'text', content_text: text, status: 'processing' })
+      .insert({ owner_id: user.id, channel: opts.channel ?? 'app', external_id: opts.externalId ?? null, content_type: opts.image ? 'image' : 'text', content_text: text || (opts.image ? '[foto]' : ''), status: 'processing' })
       .select('id').single()
     if (error?.code === '23505') return json({ error: 'Mensagem repetida', duplicate: true }, 409)
     if (error) return json({ error: 'Não foi possível registrar a mensagem' }, 500)
@@ -206,7 +217,7 @@ export async function processMessage(
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'long' }).format(new Date())
   try {
     const system = systemPrompt(modules, today)
-    const first = await callClaude(apiKey, MODEL, system, text)
+    const first = await callClaude(apiKey, MODEL, system, text, opts.image)
     let result = first.result
     let usedModel = MODEL
     let tokensIn = first.usage?.input_tokens ?? 0
@@ -214,7 +225,7 @@ export async function processMessage(
     // Escala para o modelo mais capaz só quando o primeiro ficou em dúvida.
     if (FALLBACK_MODEL && FALLBACK_MODEL !== MODEL && needsReview(result)) {
       try {
-        const second = await callClaude(apiKey, FALLBACK_MODEL, system, text)
+        const second = await callClaude(apiKey, FALLBACK_MODEL, system, text, opts.image)
         result = second.result
         usedModel = `${MODEL}→${FALLBACK_MODEL}`
         tokensIn += second.usage?.input_tokens ?? 0

@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { ChevronDown, ChevronLeft, ChevronRight, Flame, RefreshCw, Sparkles } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Spinner } from '../../components/ui'
@@ -188,12 +189,12 @@ export function NutritionDashboard({ owner, readOnly, refreshKey }: { owner: str
       </div>
 
       <div className="card grid grid-cols-3 gap-2 text-center">
-        <div><div className="text-xs text-stone-500">Comeu</div><div className="font-display text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">{fmtInt(today.kcal)}</div></div>
-        <div><div className="flex items-center justify-center gap-1 text-xs text-stone-500"><Flame className="size-3.5 text-orange-500" /> Treinos</div><div className="font-display text-xl font-semibold tabular-nums text-orange-600">−{fmtInt(today.burned)}</div></div>
+        <div role="button" tabIndex={0} className="cursor-pointer rounded-xl transition hover:bg-emerald-50 dark:hover:bg-emerald-950/30" onClick={() => document.getElementById('refeicoes-do-dia')?.scrollIntoView({ behavior: 'smooth' })}><div className="text-xs text-stone-500">Comeu ›</div><div className="font-display text-xl font-semibold tabular-nums text-emerald-700 dark:text-emerald-400">{fmtInt(today.kcal)}</div></div>
+        <Link to="/app/exercicios" className="rounded-xl transition active:scale-95 hover:bg-orange-50 dark:hover:bg-orange-950/30"><div className="flex items-center justify-center gap-1 text-xs text-stone-500"><Flame className="size-3.5 text-orange-500" /> Treinos ›</div><div className="font-display text-xl font-semibold tabular-nums text-orange-600">−{fmtInt(today.burned)}</div></Link>
         <div><div className="text-xs text-stone-500">Saldo do dia</div><div className="font-display text-xl font-semibold tabular-nums">{fmtInt(balance)}</div></div>
       </div>
 
-      <section>
+      <section id="refeicoes-do-dia" className="scroll-mt-4">
         <h3 className="mb-2 text-sm font-semibold text-stone-600 dark:text-stone-300">Refeições {dayLabel(day).toLowerCase() === 'hoje' ? 'de hoje' : 'do dia'}</h3>
         {today.meals.length === 0 ? <p className="text-sm text-stone-500">Nenhuma refeição registrada neste dia.</p> : (
           <ul className="space-y-2">{today.meals.map((r) => <MealCard key={r.id} r={r} readOnly={readOnly} onRecalc={(id) => void recalc(id)} />)}</ul>
