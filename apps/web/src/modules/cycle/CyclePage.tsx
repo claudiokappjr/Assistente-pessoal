@@ -1,4 +1,4 @@
-import { CalendarHeart, ChevronLeft, ChevronRight, Info, Sparkles } from 'lucide-react'
+import { CalendarHeart, ChevronLeft, ChevronRight, FileUp, Info, Sparkles, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
@@ -52,6 +52,88 @@ function phaseOf(day: number, m: Pick<Model, 'periodLen' | 'ovulation' | 'fertil
 }
 
 interface Settings { cycle_length: number | null; period_length: number | null }
+
+interface Imported { start: string; end: string | null; flow: string | null; symptoms: string[] }
+/** Importar o histórico do app antigo (PDF ou print): a IA lê, a pessoa confere e salva. */
+function CycleImport({ owner, existing, onDone }: { owner: string; existing: Set<string>; onDone: () => void }) {
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [res, setRes] = useState<{ app_name: string | null; periods: Imported[]; cycle_length: number | null; period_length: number | null } | null>(null)
+  const [pick, setPick] = useState<Set<string>>(new Set())
+  const [useLen, setUseLen] = useState(true)
+  async function read(file: File) {
+    setErr(''); setRes(null)
+    const ext = (file.name.split('.').pop() ?? '').toLowerCase()
+    if (!['pdf', 'jpg', 'jpeg', 'png', 'webp'].includes(ext)) return setErr('Envie PDF, JPG, PNG ou WEBP.')
+    if (file.size > 15 * 1024 * 1024) return setErr('Arquivo maior que 15 MB.')
+    setBusy(true)
+    const path = `${owner}/ciclo/${crypto.randomUUID()}.${ext}`
+    const up = await supabase.storage.from('health-files').upload(path, file, { contentType: file.type || undefined })
+    if (up.error) { setBusy(false); return setErr(up.error.message) }
+    const { data, error } = await supabase.functions.invoke('cycle-import', { body: { path } })
+    setBusy(false)
+    if (error) {
+      let msg = 'Não consegui ler o arquivo.'
+      try { msg = (await (error as { context?: Response }).context?.json())?.error ?? msg } catch { /* padrão */ }
+      return setErr(msg)
+    }
+    setRes(data)
+    setPick(new Set((data.periods as Imported[]).filter((p) => !existing.has(p.start)).map((p) => p.start)))
+  }
+  async function save() {
+    if (!res) return
+    setBusy(true); setErr('')
+    const rows = res.periods.filter((p) => pick.has(p.start)).map((p) => ({ kind: 'menstruacao', started_on: p.start, ended_on: p.end, flow: p.flow, symptoms: p.symptoms.length ? p.symptoms : null, notes: `Importado${res.app_name ? ` do ${res.app_name}` : ' do app anterior'}` }))
+    const ins = rows.length ? await supabase.from('cycle_entries').insert(rows) : { error: null }
+    if (!ins.error && useLen && (res.cycle_length || res.period_length)) {
+      await supabase.from('cycle_settings').upsert({ owner_id: owner, ...(res.cycle_length ? { cycle_length: res.cycle_length } : {}), ...(res.period_length && res.period_length <= 12 ? { period_length: res.period_length } : {}) }, { onConflict: 'owner_id' })
+    }
+    setBusy(false)
+    if (ins.error) return setErr(ins.error.message)
+    setOpen(false); setRes(null); onDone()
+  }
+  const br = (d: string) => d.split('-').reverse().join('/')
+  if (!open) return <button className="btn-outline" onClick={() => setOpen(true)}><FileUp className="size-4" /> Importar do app antigo</button>
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" onClick={() => !busy && setOpen(false)}>
+      <div onClick={(e) => e.stopPropagation()} className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-3xl dark:bg-stone-900">
+        <div className="mb-3 flex items-center justify-between"><h2 className="font-display text-xl font-semibold">Importar do app antigo</h2><button className="btn-ghost !p-2" onClick={() => setOpen(false)} aria-label="Fechar"><X className="size-5" /></button></div>
+        {!res && <>
+          <p className="mb-3 text-sm text-stone-600 dark:text-stone-300">No app que você usava (Flo, Clue, Meu Calendário…), gere o relatório ou exporte em PDF. Também serve print da tela com as datas. Eu leio as menstruações e você confere antes de salvar.</p>
+          <label className={`btn-primary w-full ${busy ? 'pointer-events-none opacity-60' : ''}`}>
+            {busy ? <Spinner /> : <FileUp className="size-4" />} {busy ? 'Lendo o arquivo… (até 1 minuto)' : 'Escolher PDF ou print'}
+            <input type="file" accept="application/pdf,image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void read(f) }} />
+          </label>
+          <p className="mt-2 text-[11px] text-stone-500">Conta como 1 leitura de arquivo do seu plano.</p>
+        </>}
+        {res && <>
+          <p className="mb-2 text-sm">Encontrei <b>{res.periods.length}</b> menstruação(ões){res.app_name ? ` do ${res.app_name}` : ''}. Desmarque o que não quiser.</p>
+          <ul className="mb-3 max-h-72 space-y-1 overflow-y-auto">
+            {[...res.periods].reverse().map((p) => {
+              const dup = existing.has(p.start)
+              return (
+                <li key={p.start}>
+                  <label className={`flex items-center gap-3 rounded-xl border px-3 py-2 text-sm ${dup ? 'opacity-50' : ''}`}>
+                    <input type="checkbox" className="size-4 accent-brand-600" disabled={dup} checked={pick.has(p.start)} onChange={() => setPick((s) => { const n = new Set(s); if (n.has(p.start)) n.delete(p.start); else n.add(p.start); return n })} />
+                    <span className="flex-1">{br(p.start)}{p.end ? ` a ${br(p.end)}` : ''}{p.flow ? ` · ${p.flow}` : ''}{p.symptoms.length ? ` · ${p.symptoms.join(', ')}` : ''}</span>
+                    {dup && <span className="text-[11px]">já registrada</span>}
+                  </label>
+                </li>
+              )
+            })}
+          </ul>
+          {(res.cycle_length || res.period_length) && (
+            <label className="mb-3 flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-brand-600" checked={useLen} onChange={(e) => setUseLen(e.target.checked)} />
+              Usar a média do app antigo{res.cycle_length ? `: ciclo de ${res.cycle_length} dias` : ''}{res.period_length ? `, menstruação de ${res.period_length} dias` : ''}</label>
+          )}
+          <button className="btn-primary w-full" disabled={busy || (!pick.size && !useLen)} onClick={() => void save()}>{busy ? <Spinner /> : null} Salvar {pick.size} registro(s)</button>
+        </>}
+        {err && <p className="mt-2 text-sm text-rose-600">{err}</p>}
+      </div>
+    </div>
+  )
+}
 
 function buildModel(entries: Entry[], today: string, cfg: Settings | null): Model | null {
   const per = entries.filter((e) => e.kind === 'menstruacao').sort((a, b) => a.started_on.localeCompare(b.started_on))
@@ -280,7 +362,7 @@ export function CyclePage({ ownerId, embedded = false }: { ownerId?: string; emb
     <div>
       {!embedded && (
         <PageHeader title="Ciclo menstrual" subtitle="Seu ciclo em fases, com previsões estimadas a partir dos seus registros."
-          actions={!readOnly && <Link to="/app/assistente" className="btn-outline"><Sparkles className="size-4" /> Pelo assistente</Link>} />
+          actions={!readOnly && <div className="flex flex-wrap gap-2"><CycleImport owner={owner} existing={new Set((rows ?? []).filter((r) => r.kind === 'menstruacao').map((r) => r.started_on))} onDone={() => setRefresh((k) => k + 1)} /><Link to="/app/assistente" className="btn-outline"><Sparkles className="size-4" /> Pelo assistente</Link></div>} />
       )}
       {!embedded && !readOnly && <PendingDrafts moduleKey="ciclo" moduleName="Ciclo" onDecided={() => setRefresh((k) => k + 1)} />}
 
