@@ -28,7 +28,7 @@ const GUIDES: { prefix: string; end?: boolean; guide: Guide }[] = [
     { emoji: '📲', title: 'Instale o app no celular', body: 'Ele fica na tela inicial como qualquer aplicativo: abre com um toque e em tela cheia. No Android é um botão; no iPhone, pelo Safari: Compartilhar → Adicionar à Tela de Início.', action: { label: 'Instalar agora', run: () => { window.location.assign('/app?instalar=1') } } },
     { emoji: '📱', title: 'Ligue o WhatsApp', body: 'Em Configurações, conecte seu número. Depois é só mandar "gastei 50 no mercado" ou "dentista amanhã às 15h".' },
     { emoji: '📥', title: 'Caixa de entrada', body: 'Quando o assistente tiver dúvida, o registro fica na Caixa de entrada esperando você confirmar.' },
-    { emoji: '🗺️', title: 'Passo a passo em todo menu', body: 'Em cada tela tem a aba "Passo a passo" no canto. Ela mostra o que falta fazer e repete esta explicação quando quiser.' },
+    { emoji: '🗺️', title: 'Missões da Mandys em todo menu', body: 'Em cada tela tem a aba "Missões" no canto. Ela mostra o que falta fazer e repete esta explicação quando quiser.' },
   ], steps: [
     { emoji: '📲', title: 'Instalar o app no celular', to: '/app?instalar=1', label: 'Instalar', local: 'installed' },
     { emoji: '📱', title: 'Conectar o WhatsApp', to: '/app/configuracoes', label: 'Conectar', check: { table: 'whatsapp_identities', col: 'user_id', not: ['verified_at', 'null'] } },
@@ -251,13 +251,13 @@ export function GuideTab() {
 
   return (
     <>
-      <button onClick={() => setOpen(true)} aria-label="Passo a passo"
+      <button onClick={() => setOpen(true)} aria-label="Missões da Mandys"
         className="fixed right-0 top-1/2 z-30 hidden -translate-y-1/2 items-center gap-1.5 rounded-l-2xl border-2 border-r-0 border-ink bg-sun px-2 py-3 text-xs font-bold text-ink shadow-[-2px_2px_0_0_var(--color-ink)] [writing-mode:vertical-rl] lg:flex">
-        <ListChecks className="size-4 rotate-90" /> Passo a passo
+        <ListChecks className="size-4 rotate-90" /> Missões
       </button>
-      <button onClick={() => setOpen(true)} aria-label="Passo a passo"
+      <button onClick={() => setOpen(true)} aria-label="Missões da Mandys"
         className="fixed bottom-20 left-3 z-30 flex items-center gap-1 rounded-full border-2 border-ink bg-sun px-3 py-1.5 text-xs font-bold text-ink shadow-[2px_2px_0_0_var(--color-ink)] lg:hidden">
-        <ListChecks className="size-4" /> Passo a passo
+        <ListChecks className="size-4" /> Missões
       </button>
 
       {open && (
@@ -265,7 +265,7 @@ export function GuideTab() {
           <aside className="flex h-full w-full max-w-sm flex-col border-l-2 border-ink bg-white p-4 dark:bg-[#1b1533]" onClick={(e) => e.stopPropagation()}>
             <div className="mb-3 flex items-center gap-2">
               <span className="text-3xl">{guide.emoji}</span>
-              <div className="min-w-0 flex-1"><div className="font-display text-lg font-bold">Passo a passo</div><div className="text-xs text-stone-500">{guide.title}</div></div>
+              <div className="min-w-0 flex-1"><div className="font-display text-lg font-bold">Missões da Mandys</div><div className="text-xs text-stone-500">{guide.title}</div></div>
               <button className="btn-ghost !p-1.5" onClick={() => setOpen(false)} aria-label="Fechar"><X className="size-5" /></button>
             </div>
             {total > 0 && (

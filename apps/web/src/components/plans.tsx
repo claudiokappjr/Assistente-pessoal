@@ -67,7 +67,7 @@ export function ProPlanPicker({ planKey, setPlanKey, selected, setSelected }: {
 /** Mostra o link de primeiro acesso com botões de copiar e enviar por WhatsApp. */
 export function AccessLink({ link, name }: { link: string; name: string }) {
   const [copied, setCopied] = useState(false)
-  const text = `Olá, ${name.split(' ')[0]}! Toque no link para criar sua senha no Assistente Pessoal: ${link}`
+  const text = `Olá, ${name.split(' ')[0]}! Toque no link para criar sua senha na Mandys, sua assistente pessoal: ${link}`
   return (
     <div className="rounded-xl border border-brand-200 bg-brand-50/60 p-3 dark:border-brand-900 dark:bg-brand-900/20">
       <p className="text-sm font-medium">Link pronto. Envie para a pessoa:</p>

@@ -230,7 +230,7 @@ function FirstAppointment({ client, name, info, onDone, onSkip }: { client: stri
 /** Monta a mensagem para o cliente com tudo que ele precisa fazer. */
 function buildMessage({ kit, name, proName, modules }: { kit: Kit; name: string; proName: string; modules: string[] }) {
   const first = name.split(' ')[0]
-  const lines = [`Olá, ${first}! ${proName ? `Aqui é ${proName}. ` : ''}Preparei seu acesso ao *Assistente Pessoal*, o app que vamos usar no seu acompanhamento. São 3 passos rápidos:`]
+  const lines = [`Olá, ${first}! ${proName ? `Aqui é ${proName}. ` : ''}Preparei seu acesso ao *Mandys*, a assistente pessoal, o app que vamos usar no seu acompanhamento. São 3 passos rápidos:`]
   let n = 1
   if (kit.link) lines.push(`\n*${n++}. Crie sua senha* (toque no link):\n${kit.link}`)
   else lines.push(`\n*${n++}. Entre no app* com seu e-mail:\n${SITE}/entrar`)
@@ -253,7 +253,7 @@ function SendKit({ kit, name, email, proName, modules, onNext }: { kit: Kit; nam
       <div className="grid gap-2 sm:grid-cols-3">
         <a className="btn-primary justify-center" href={`https://wa.me/${phone}?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer"><MessageCircle className="size-4" /> {phone ? 'Enviar no WhatsApp dele' : 'Enviar pelo WhatsApp'}</a>
         <button type="button" className="btn-outline justify-center" onClick={() => { void navigator.clipboard.writeText(text); setCopied(true) }}>{copied ? <Check className="size-4" /> : <Copy className="size-4" />} {copied ? 'Copiada' : 'Copiar mensagem'}</button>
-        {email && <a className="btn-outline justify-center" href={`mailto:${email}?subject=${encodeURIComponent('Seu acesso ao Assistente Pessoal')}&body=${encodeURIComponent(text.replace(/\*/g, ''))}`}><Mail className="size-4" /> Enviar por e-mail</a>}
+        {email && <a className="btn-outline justify-center" href={`mailto:${email}?subject=${encodeURIComponent('Seu acesso à Mandys')}&body=${encodeURIComponent(text.replace(/\*/g, ''))}`}><Mail className="size-4" /> Enviar por e-mail</a>}
       </div>
       <p className="text-xs text-stone-500">O link de senha vale uma vez. O código do WhatsApp vale 7 dias. Se expirarem, você gera novos na próxima etapa.</p>
       <Nav next={onNext} nextLabel="Já enviei — acompanhar" />

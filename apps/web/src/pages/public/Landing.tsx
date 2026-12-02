@@ -34,10 +34,10 @@ export function LandingPage() {
       <section className="mx-auto max-w-6xl px-5 pb-16 pt-10 md:pt-20">
         <p className="badge bg-sand-200 text-brand-800 dark:bg-stone-800 dark:text-brand-300">Dados armazenados no Brasil</p>
         <h1 className="mt-4 max-w-3xl font-display text-4xl font-semibold leading-[1.1] tracking-tight md:text-6xl">
-          Finanças, saúde e agenda.<br /><span className="text-brand-600 dark:text-brand-400">Organizados por você.</span>
+          Finanças, saúde e agenda.<br /><span className="text-brand-600 dark:text-brand-400">A Mandys resolve.</span>
         </h1>
         <p className="mt-5 max-w-xl text-lg text-stone-600 dark:text-stone-400">
-          Registre pelo app — e em breve pelo WhatsApp. Compartilhe com seus profissionais só o que quiser, pelo tempo que quiser.
+          Fale, escreva ou mande foto pelo app ou pelo WhatsApp: a Mandys anota e organiza. Compartilhe com seus profissionais só o que quiser, pelo tempo que quiser.
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
           <Link to="/cadastro" className="btn-primary !px-6 !py-3">Criar minha conta</Link>
@@ -76,7 +76,7 @@ export function LandingPage() {
         </div>
       </section>
       <footer className="mx-auto flex max-w-6xl flex-wrap justify-between gap-4 px-5 py-8 text-sm text-stone-500">
-        <span>© 2026 Assistente Pessoal</span>
+        <span>© 2026 Mandys</span>
         <span className="flex gap-4"><Link to="/privacidade">Privacidade</Link><Link to="/termos">Termos</Link></span>
       </footer>
     </div>

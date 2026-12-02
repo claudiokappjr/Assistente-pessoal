@@ -144,7 +144,7 @@ async function handle(m: WaMessage) {
     return sendText(to, `Para ligar este número à sua conta, abra o app em Configurações → WhatsApp, toque em "Verificar" e me envie o código de 6 dígitos.\n${SITE}/app/configuracoes`)
   }
   if (!identity) {
-    return sendText(to, `Olá! Este número ainda não está ligado a uma conta do Assistente Pessoal. Cadastre-o no app em Configurações → WhatsApp.\n${SITE}/app/configuracoes`)
+    return sendText(to, `Olá! Este número ainda não está ligado a uma conta da Mandys. Cadastre-o no app em Configurações → WhatsApp.\n${SITE}/app/configuracoes`)
   }
   const userId = identity.user_id
 

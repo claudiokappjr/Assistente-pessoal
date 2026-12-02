@@ -1,8 +1,8 @@
 {
   "id": "/app",
-  "name": "Assistente Pessoal",
-  "short_name": "Assistente",
-  "description": "Organize finanças, saúde, agenda e registros pessoais em um só lugar.",
+  "name": "Mandys",
+  "short_name": "Mandys",
+  "description": "Sua assistente pessoal. Fala que a Mandys resolve.",
   "start_url": "/app",
   "scope": "/",
   "display": "standalone",

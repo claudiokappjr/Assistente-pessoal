@@ -18,7 +18,7 @@ const C = COMPANY
 
 export const TERMS: LegalSection[] = [
   { title: 'Quem somos e o que é este documento', body: [
-    `O Assistente Pessoal ("Aplicativo") é oferecido por ${C.name}, CNPJ ${C.cnpj}, com sede em ${C.address} ("nós"). Estes Termos de Uso são o contrato entre você e nós. Ao criar a conta ou usar o Aplicativo, você declara que leu, entendeu e concorda com eles e com a Política de Privacidade.`,
+    `A Mandys, assistente pessoal ("Aplicativo") é oferecido por ${C.name}, CNPJ ${C.cnpj}, com sede em ${C.address} ("nós"). Estes Termos de Uso são o contrato entre você e nós. Ao criar a conta ou usar o Aplicativo, você declara que leu, entendeu e concorda com eles e com a Política de Privacidade.`,
     'Se não concordar com qualquer parte, não use o Aplicativo.',
   ] },
   { title: 'O que o Aplicativo faz', body: [
