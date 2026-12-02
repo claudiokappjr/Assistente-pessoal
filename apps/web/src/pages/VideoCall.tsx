@@ -46,24 +46,54 @@ export function CallProvider({ children }: { children: ReactNode }) {
   return <Ctx.Provider value={{ call, size, setSize, start, end }}>{children}<FloatingCall /></Ctx.Provider>
 }
 
+/** Janela do vídeo: grande ou pequena; a pequena pode ser ARRASTADA (pela barra) e
+ * REDIMENSIONADA (canto inferior direito), para escrever no prontuário e ver os módulos ao lado. */
 function FloatingCall() {
   const { call, size, setSize, end } = useCall()
   const navigate = useNavigate()
+  const [box, setBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
+  const [dragging, setDragging] = useState(false)
+  useEffect(() => {
+    if (size !== 'pequena' || box) return
+    const w = Math.min(320, window.innerWidth - 24), h = Math.round(w * 0.68)
+    setBox({ x: window.innerWidth - w - 12, y: window.innerHeight - h - 96, w, h })
+  }, [size, box])
   if (!call) return null
   const big = size === 'grande'
   const prontuario = call.role === 'pro' && call.clientId ? `/pro/clientes/${call.clientId}?prontuario=1&consulta=${call.appointmentId}` : null
+  const clamp = (b: { x: number; y: number; w: number; h: number }) => {
+    const w = Math.max(200, Math.min(b.w, window.innerWidth - 8)), h = Math.max(140, Math.min(b.h, window.innerHeight - 8))
+    return { w, h, x: Math.max(4, Math.min(b.x, window.innerWidth - w - 4)), y: Math.max(4, Math.min(b.y, window.innerHeight - h - 4)) }
+  }
+  function startDrag(e: React.PointerEvent, mode: 'mover' | 'tamanho') {
+    if (big || !box || (e.target as HTMLElement).closest('button')) return
+    e.preventDefault()
+    const sx = e.clientX, sy = e.clientY, start = box
+    setDragging(true)
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - sx, dy = ev.clientY - sy
+      setBox(clamp(mode === 'mover' ? { ...start, x: start.x + dx, y: start.y + dy } : { ...start, w: start.w + dx, h: start.h + dy }))
+    }
+    const up = () => { setDragging(false); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up) }
+    window.addEventListener('pointermove', move); window.addEventListener('pointerup', up)
+  }
+  const style = !big && box ? { left: box.x, top: box.y, width: box.w, height: box.h } : undefined
   return (
-    <div className={`fixed z-[60] flex flex-col overflow-hidden rounded-2xl border border-stone-700 bg-stone-950 shadow-2xl transition-all duration-300 ${big
+    <div style={style} className={`fixed z-[60] flex flex-col overflow-hidden rounded-2xl border border-stone-700 bg-stone-950 shadow-2xl ${dragging ? '' : 'transition-[width,height] duration-200'} ${big
       ? 'inset-x-2 bottom-20 top-16 lg:inset-x-auto lg:bottom-4 lg:right-4 lg:top-auto lg:h-[min(560px,75vh)] lg:w-[min(760px,calc(100vw-20rem))]'
-      : 'bottom-20 right-3 h-44 w-60 lg:bottom-4 lg:left-72 lg:right-auto lg:h-52 lg:w-80'}`}>
-      <div className="flex items-center gap-1 bg-stone-900 px-2 py-1.5 text-xs text-white">
+      : ''}`}>
+      <div onPointerDown={(e) => startDrag(e, 'mover')} className={`flex items-center gap-1 bg-stone-900 px-2 py-1.5 text-xs text-white ${big ? '' : 'cursor-move touch-none select-none'}`}>
         <Video className="size-3.5 text-emerald-400" />
-        <span className="min-w-0 flex-1 truncate">{call.clientName ? `Consulta · ${call.clientName}` : 'Consulta por vídeo'}</span>
+        <span className="min-w-0 flex-1 truncate">{call.clientName ? `Consulta · ${call.clientName}` : 'Consulta por vídeo'}{!big && ' · arraste'}</span>
         {prontuario && <button className="rounded-md px-2 py-1 hover:bg-white/10" onClick={() => { setSize('pequena'); navigate(prontuario) }} title="Abrir prontuário"><NotebookPen className="size-4" /></button>}
         <button className="rounded-md px-2 py-1 hover:bg-white/10" onClick={() => setSize(big ? 'pequena' : 'grande')} title={big ? 'Diminuir e navegar' : 'Ampliar'}>{big ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}</button>
         <button className="rounded-md px-2 py-1 text-red-300 hover:bg-red-500/20" onClick={end} title="Sair da chamada"><PhoneOff className="size-4" /></button>
       </div>
-      <iframe title="Consulta por vídeo" src={call.url} allow="camera; microphone; fullscreen; display-capture; autoplay; speaker-selection" className="w-full flex-1 bg-stone-950" />
+      <iframe title="Consulta por vídeo" src={call.url} allow="camera; microphone; fullscreen; display-capture; autoplay; speaker-selection" className={`w-full flex-1 bg-stone-950 ${dragging ? 'pointer-events-none' : ''}`} />
+      {!big && (
+        <div onPointerDown={(e) => startDrag(e, 'tamanho')} aria-label="Arraste para mudar o tamanho"
+          className="absolute bottom-0 right-0 size-6 cursor-se-resize touch-none bg-[linear-gradient(135deg,transparent_50%,rgba(255,255,255,.6)_50%)]" />
+      )}
     </div>
   )
 }

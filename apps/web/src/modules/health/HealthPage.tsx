@@ -11,6 +11,7 @@ import { MODULES, todayISO } from '../config'
 import { ModulePage } from '../ModulePage'
 import { PendingDrafts } from '../../components/PendingDrafts'
 import { HealthOverview } from './Overview'
+import { MyAppointmentsCard } from '../../pages/VideoCall'
 import { ScalesPanel } from '../scales/ScalesPanel'
 
 // ------------------------------------------------------------------ tipos
@@ -973,11 +974,13 @@ function ConsultsTab({ owner, readOnly }: { owner: string; readOnly: boolean }) 
   if (!items) return <Spinner className="size-6" />
   const today = todayISO()
   const specialties = [...new Set(items.map((c) => c.specialty))].sort()
+  const proCard = !readOnly && <MyAppointmentsCard />
   const shown = items.filter((c) => !filter || c.specialty === filter)
   const returns = items.filter((c) => c.next_return_on && c.next_return_on >= today).sort((a, b) => a.next_return_on!.localeCompare(b.next_return_on!))
 
   return (
     <div className="space-y-4">
+      {proCard}
       {!readOnly && <div className="flex justify-end"><button className="btn-primary" onClick={() => setEditing('novo')}><Plus className="size-4" /> Registrar consulta</button></div>}
       {returns.length > 0 && (
         <Alert kind="info"><b>Próximos retornos:</b> {returns.map((c) => `${c.specialty} em ${br(c.next_return_on)}`).join(' · ')}</Alert>

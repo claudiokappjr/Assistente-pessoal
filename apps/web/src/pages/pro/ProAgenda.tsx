@@ -70,8 +70,11 @@ function useClients() {
       const { data: links } = await supabase.from('professional_client_links').select('client_id').eq('professional_id', session!.user.id).in('status', ['invited', 'active'])
       const ids = (links ?? []).map((l) => l.client_id)
       if (!ids.length) return setClients([])
-      const { data: ps } = await supabase.from('profiles').select('id, full_name').in('id', ids)
-      setClients(ids.map((id) => ({ id, name: (ps ?? []).find((p) => p.id === id)?.full_name ?? 'Cliente' })).sort((a, b) => a.name.localeCompare(b.name)))
+      const [{ data: ps }, { data: ns }] = await Promise.all([
+        supabase.from('profiles').select('id, full_name').in('id', ids),
+        supabase.from('pro_client_notes').select('client_id, label').in('client_id', ids),
+      ])
+      setClients(ids.map((id) => ({ id, name: (ns ?? []).find((n) => n.client_id === id)?.label || (ps ?? []).find((p) => p.id === id)?.full_name || 'Cliente' })).sort((a, b) => a.name.localeCompare(b.name)))
     })()
   }, [session])
   return clients

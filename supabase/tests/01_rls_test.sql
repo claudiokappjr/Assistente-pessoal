@@ -1396,4 +1396,17 @@ select test.ok((select count(*) = 0 from public.mystic_prefs), 'Profissional nã
 select test.fails($$select public.mystic_faiths_in_use()$$, 'Lista de fés em uso só para o servidor');
 rollback;
 
+
+-- Profissional edita dados próprios do paciente (só ele vê)
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+insert into public.pro_client_notes (client_id, label, phone) values ('00000000-0000-0000-0000-0000000000c1', 'Dona Maria', '11999990000');
+select test.fails($$insert into public.pro_client_notes (client_id, label) values ('00000000-0000-0000-0000-0000000000e1', 'X')$$, 'Só anota quem é seu paciente');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select test.ok((select count(*) = 0 from public.pro_client_notes), 'Paciente não vê as anotações do profissional');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+select test.ok((select count(*) = 0 from public.pro_client_notes), 'Outro profissional não vê');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

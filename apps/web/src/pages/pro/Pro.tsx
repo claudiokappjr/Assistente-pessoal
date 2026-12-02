@@ -1,4 +1,4 @@
-import { ArrowLeft, ChevronRight, Clock, Lock, MailPlus, NotebookPen, Rocket, Users } from 'lucide-react'
+import { ArrowLeft, ChevronRight, Clock, Lock, MailPlus, NotebookPen, Pencil, Rocket, Search, UserX, Users, X } from 'lucide-react'
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { Link as RouterLink, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
@@ -166,7 +166,51 @@ export function ProDashboardPage() {
   )
 }
 
-type ClientRow = Link & { profile?: Pick<Profile, 'id' | 'full_name'>; consents: Consent[] }
+type ClientRow = Link & { profile?: Pick<Profile, 'id' | 'full_name'>; note?: { label: string | null; phone: string | null }; consents: Consent[] }
+
+/** Dados do paciente que são do profissional (como chama, telefone, observações) e encerrar o cadastro. */
+function ClientEditSheet({ clientId, name, link, onClose, onSaved }: { clientId: string; name: string; link: Link; onClose: () => void; onSaved: () => void }) {
+  const [f, setF] = useState({ label: '', phone: '', notes: '' })
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  useEffect(() => {
+    void supabase.from('pro_client_notes').select('label, phone, notes').eq('client_id', clientId).maybeSingle()
+      .then(({ data }) => setF({ label: data?.label ?? name, phone: data?.phone ?? '', notes: data?.notes ?? '' }))
+  }, [clientId, name])
+  async function save() {
+    setBusy(true); setErr('')
+    const { error } = await supabase.from('pro_client_notes').upsert({ client_id: clientId, label: f.label.trim() || null, phone: f.phone.trim() || null, notes: f.notes.trim() || null }, { onConflict: 'professional_id,client_id' })
+    setBusy(false)
+    if (error) return setErr(errorMessage(error))
+    onSaved()
+  }
+  async function endLink() {
+    if (!confirm(`Encerrar o cadastro de ${f.label || name}?\n\n• Você deixa de ver os dados dele(a) e ele(a) sai das suas listas.\n• A vaga do seu plano é liberada.\n• Suas anotações de prontuário continuam guardadas.\n• Para voltar, é preciso um novo convite.`)) return
+    setBusy(true)
+    const { error } = await supabase.from('professional_client_links').update({ status: 'ended' }).eq('id', link.id)
+    setBusy(false)
+    if (error) return setErr(errorMessage(error))
+    onSaved()
+  }
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 sm:items-center" onClick={onClose}>
+      <div onClick={(e) => e.stopPropagation()} className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-3xl bg-white p-5 sm:rounded-3xl dark:bg-stone-900">
+        <div className="mb-3 flex items-center justify-between"><h2 className="font-display text-xl font-semibold">Editar paciente</h2><button className="btn-ghost !p-2" onClick={onClose} aria-label="Fechar"><X className="size-5" /></button></div>
+        <p className="mb-3 text-xs text-stone-500">Estes dados são só seus (o paciente não vê). O nome da conta dele continua "{name}".</p>
+        <div className="space-y-3">
+          <div><label className="label">Como você chama</label><input className="input" value={f.label} maxLength={120} onChange={(e) => setF({ ...f, label: e.target.value })} /></div>
+          <div><label className="label">Telefone</label><input className="input" inputMode="tel" value={f.phone} maxLength={40} onChange={(e) => setF({ ...f, phone: e.target.value })} /></div>
+          <div><label className="label">Observações</label><textarea className="input" rows={3} maxLength={3000} value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></div>
+          {err && <Alert>{err}</Alert>}
+          <button className="btn-primary w-full" disabled={busy} onClick={() => void save()}>Salvar</button>
+          {link.status !== 'ended' && (
+            <button className="btn-ghost w-full text-rose-600" disabled={busy} onClick={() => void endLink()}><UserX className="size-4" /> {link.status === 'invited' ? 'Cancelar convite' : 'Encerrar cadastro deste paciente'}</button>
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
 
 export function ProClientsPage() {
   const { session } = useAuth()
@@ -182,6 +226,8 @@ export function ProClientsPage() {
   const [msg, setMsg] = useState<{ kind: 'error' | 'success'; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [wanted, setWanted] = useState<string[] | null>(null)
+  const [q, setQ] = useState('')
+  const [showEnded, setShowEnded] = useState(false)
   const chosen = wanted ?? proPlan?.pro_modules ?? []
   const toggle = (k: string) => setWanted(chosen.includes(k) ? chosen.filter((x) => x !== k) : [...chosen, k])
 
@@ -194,9 +240,10 @@ export function ProClientsPage() {
     const links = (l.data ?? []) as Link[]
     const ids = links.map((x) => x.client_id)
     const profiles = ids.length ? ((await supabase.from('profiles').select('id, full_name').in('id', ids)).data ?? []) : []
+    const notes = ids.length ? ((await supabase.from('pro_client_notes').select('client_id, label, phone').in('client_id', ids)).data ?? []) as { client_id: string; label: string | null; phone: string | null }[] : []
     const consents = (c.data ?? []) as Consent[]
     setModules((m.data ?? []) as Module[])
-    setRows(links.map((x) => ({ ...x, profile: profiles.find((p) => p.id === x.client_id), consents: consents.filter((k) => k.client_id === x.client_id) })))
+    setRows(links.map((x) => ({ ...x, profile: profiles.find((p) => p.id === x.client_id), note: notes.find((n) => n.client_id === x.client_id), consents: consents.filter((k) => k.client_id === x.client_id) })))
   }, [uid])
   useEffect(() => { void load() }, [load])
 
@@ -260,11 +307,14 @@ export function ProClientsPage() {
       )}
 
       {rows?.length === 0 && <EmptyState icon={Users} title="Nenhum cliente ainda">Convide seu primeiro cliente pelo e-mail.</EmptyState>}
+      {(rows?.length ?? 0) > 8 && (
+        <div className="relative mb-2"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-stone-400" /><input className="input pl-9" placeholder="Buscar paciente" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      )}
       <div className="overflow-hidden rounded-2xl border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900">
-        {rows?.map((r) => (
-          <RouterLink to={`/pro/clientes/${r.client_id}`} key={r.id} className="flex flex-wrap items-center gap-3 border-b border-stone-100 px-4 py-3 last:border-0 hover:bg-stone-50 dark:border-stone-800 dark:hover:bg-stone-800/50">
+        {rows?.filter((r) => r.status !== 'ended' || showEnded).filter((r) => `${r.note?.label ?? ''} ${r.profile?.full_name ?? ''}`.toLowerCase().includes(q.toLowerCase())).map((r) => (
+          <RouterLink to={`/pro/clientes/${r.client_id}`} key={r.id} className={`flex flex-wrap items-center gap-3 border-b border-stone-100 px-4 py-3 last:border-0 hover:bg-stone-50 dark:border-stone-800 dark:hover:bg-stone-800/50 ${r.status === 'ended' ? 'opacity-60' : ''}`}>
             <div className="min-w-0 flex-1">
-              <div className="font-medium">{r.profile?.full_name ?? 'Cliente'}</div>
+              <div className="font-medium">{r.note?.label || r.profile?.full_name || 'Cliente'}{r.note?.label && r.profile?.full_name && r.note.label !== r.profile.full_name && <span className="ml-1 text-xs font-normal text-stone-500">({r.profile.full_name})</span>}</div>
               <div className="text-xs text-stone-500">
                 {r.consents.length ? `Acesso a: ${r.consents.map((c) => modules.find((m) => m.key === c.module_key)?.name ?? c.module_key).join(', ')}` : 'Nenhum módulo autorizado'}
                 {' · '}desde {formatDate(r.created_at)}
@@ -275,6 +325,9 @@ export function ProClientsPage() {
           </RouterLink>
         ))}
       </div>
+      {(rows ?? []).some((r) => r.status === 'ended') && (
+        <button className="btn-ghost mt-2 text-sm" onClick={() => setShowEnded(!showEnded)}>{showEnded ? 'Esconder encerrados' : `Ver encerrados (${(rows ?? []).filter((r) => r.status === 'ended').length})`}</button>
+      )}
     </div>
   )
 }
@@ -338,13 +391,16 @@ export function ProClientDetailPage() {
   const [modules, setModules] = useState<Module[]>([])
   const [tab, setTab] = useState<string | null>(null)
   const [params, setParams] = useSearchParams()
+  const [editing, setEditing] = useState(false)
+  const [reloadKey, setReloadKey] = useState(0)
   const showChart = params.get('prontuario') === '1'
   const setChart = (open: boolean) => { const p = new URLSearchParams(params); if (open) p.set('prontuario', '1'); else p.delete('prontuario'); setParams(p, { replace: true }) }
 
   useEffect(() => {
     const uid = session!.user.id
     Promise.all([
-      supabase.from('profiles').select('full_name').eq('id', clientId!).maybeSingle(),
+      supabase.from('pro_client_notes').select('label').eq('client_id', clientId!).maybeSingle()
+        .then(async (n) => n.data?.label ? { data: { full_name: n.data.label } } : supabase.from('profiles').select('full_name').eq('id', clientId!).maybeSingle()),
       supabase.from('professional_client_links').select('*').eq('professional_id', uid).eq('client_id', clientId!).maybeSingle(),
       supabase.from('consent_grants').select('*').eq('professional_id', uid).eq('client_id', clientId!).is('revoked_at', null),
       supabase.from('modules').select('*').order('sort_order'),
@@ -356,7 +412,7 @@ export function ProClientDetailPage() {
       setModules((m.data ?? []) as Module[])
       setTab(cs.find((x) => proPlan?.pro_modules.includes(x.module_key))?.module_key ?? null)
     })
-  }, [clientId, session, proPlan])
+  }, [clientId, session, proPlan, reloadKey])
 
   if (link === undefined) return <Spinner className="size-6" />
   const contracted = new Set(proPlan?.status === 'active' ? proPlan.pro_modules : [])
@@ -366,7 +422,11 @@ export function ProClientDetailPage() {
   return (
     <div className={showChart ? 'narrow-mode lg:mr-[440px]' : ''}>
       {showChart && link && link.status !== 'ended' && <ProntuarioPanel clientId={clientId!} clientName={name ?? 'Cliente'} appointmentId={params.get('consulta')} consented={allowed.map((m) => m.key)} onClose={() => setChart(false)} />}
-      <RouterLink to="/pro/clientes" className="btn-ghost mb-3 !px-2"><ArrowLeft className="size-4" /> Clientes</RouterLink>
+      <div className="mb-3 flex items-center justify-between">
+        <RouterLink to="/pro/clientes" className="btn-ghost !px-2"><ArrowLeft className="size-4" /> Clientes</RouterLink>
+        {link && <button className="btn-ghost !px-2 text-sm" onClick={() => setEditing(true)}><Pencil className="size-4" /> Editar paciente</button>}
+      </div>
+      {editing && link && <ClientEditSheet clientId={clientId!} name={name ?? 'Cliente'} link={link} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); setReloadKey((k) => k + 1) }} />}
       <PageHeader title={name ?? 'Cliente'} subtitle={link?.status === 'active' ? `Cliente desde ${formatDate(link.accepted_at)} · somente leitura` : 'Vínculo não está ativo'}
         actions={link && link.status !== 'ended' && <div className="flex flex-wrap justify-end gap-2"><button className={showChart ? 'btn-outline' : 'btn-primary'} onClick={() => setChart(!showChart)}><NotebookPen className="size-4" /> Prontuário</button><RouterLink to={`/pro/implantar/${clientId}`} className="btn-outline"><Rocket className="size-4" /> Implantação</RouterLink><AccessLinkButton userId={clientId!} name={name ?? 'Cliente'} className="btn-outline" /></div>} />
       {link?.status === 'invited' && <div className="mb-4"><Alert kind="info">O cliente ainda não aceitou o convite. Se ele não conseguiu entrar, gere um novo link de acesso e envie por WhatsApp.</Alert></div>}
