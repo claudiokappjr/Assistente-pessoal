@@ -13,6 +13,7 @@ import { NutritionDashboard } from '../wellness/NutritionDashboard'
 import { useGoals } from '../wellness/charts'
 import { DietPanel, GoalsModal } from '../wellness/goals'
 import { PendingDrafts } from '../../components/PendingDrafts'
+import { PlanDocuments } from '../../components/PlanDocuments'
 import { SuggestRecipes } from './SuggestRecipes'
 
 // ------------------------------------------------------------------ tipos e rótulos
@@ -816,6 +817,7 @@ export function NutritionPage({ ownerId, embedded = false }: { ownerId?: string;
           <ModulePage key={refreshKey} config={MODULES.nutricao} ownerId={ownerId} embedded onChanged={() => setRefreshKey((k) => k + 1)} hideSummary />
         </>
       )}
+      {tab === 'dieta' && <div className="mb-4"><PlanDocuments owner={owner} module="nutricao" readOnly={readOnly} /></div>}
       {tab === 'dieta' && goals !== undefined && <DietPanel key={goals?.diet_generated_at ?? 'x'} owner={owner} goals={goals} readOnly={readOnly} onChanged={() => void reloadGoals()} onOpenGoals={() => setEditGoals(true)} />}
       {editGoals && <GoalsModal owner={owner} goals={goals ?? null} focus="nutri" onClose={() => setEditGoals(false)} onSaved={() => { setEditGoals(false); void reloadGoals(); setRefreshKey((k) => k + 1) }} />}
       {tab !== 'registros' && tab !== 'dieta' && recipes === null && <Spinner className="size-6" />}

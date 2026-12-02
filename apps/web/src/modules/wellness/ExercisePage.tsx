@@ -10,6 +10,7 @@ import { PendingDrafts } from '../../components/PendingDrafts'
 import { BarChart, CumulativeChart, Ring, fmtInt, useCountUp, useGoals, useShown } from './charts'
 import { GoalsButton, GoalsModal, PlanCard } from './goals'
 import { WeightCard } from './WeightCard'
+import { PlanDocuments } from '../../components/PlanDocuments'
 import { HealthProfileCard } from './HealthProfile'
 
 interface ExRow {
@@ -222,6 +223,7 @@ export function ExercisePage({ ownerId, embedded = false }: { ownerId?: string; 
           </div>
 
           <Coach rows={rows} goals={g} elapsed={elapsed} daysInMonth={daysInMonth} isCurrent={isCurrent} />
+          <PlanDocuments owner={owner} module="exercicios" readOnly={readOnly} />
 
           <section className="card">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">

@@ -1420,4 +1420,17 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000e1';
 select test.fails($$insert into public.suggestions (title) values ('Sem acesso')$$, 'Quem não foi liberado não envia sugestão');
 rollback;
 
+
+-- Dieta/treino do profissional em PDF ou foto
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.plan_documents (module_key, title, file_path) values ('exercicios', 'Treino A/B', '00000000-0000-0000-0000-00000000000a/exercicios/x.pdf');
+select test.fails($$insert into public.plan_documents (module_key, title, file_path) values ('nutricao', 'X', '00000000-0000-0000-0000-00000000000b/nutricao/x.pdf')$$, 'Arquivo do plano precisa estar na pasta da própria pessoa');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+select test.ok((select count(*) = 1 from public.plan_documents where title = 'Treino A/B'), 'Profissional autorizado em Exercícios vê o treino entregue');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select test.ok((select count(*) = 0 from public.plan_documents), 'Admin não vê dieta nem treino');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'
