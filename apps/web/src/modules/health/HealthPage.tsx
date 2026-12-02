@@ -1,5 +1,5 @@
 import {
-  Activity, CalendarClock, Check, ClipboardList, ChevronDown, ChevronLeft, FileText, FlaskConical, LineChart, NotebookPen, Paperclip, Pencil, Pill, Plus,
+  Activity, CalendarClock, Moon, Check, ClipboardList, ChevronDown, ChevronLeft, FileText, FlaskConical, LineChart, NotebookPen, Paperclip, Pencil, Pill, Plus,
   Sparkles, Stethoscope, Trash2, Upload, X,
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
@@ -11,6 +11,7 @@ import { MODULES, todayISO } from '../config'
 import { ModulePage } from '../ModulePage'
 import { PendingDrafts } from '../../components/PendingDrafts'
 import { HealthOverview } from './Overview'
+import { SleepTab } from './SleepTab'
 import { MyAppointmentsCard } from '../../pages/VideoCall'
 import { ScalesPanel } from '../scales/ScalesPanel'
 
@@ -1095,9 +1096,9 @@ function ConsultForm({ item, owner, known, onClose, onSaved }: { item: Consultat
 }
 
 // ================================================================== PÁGINA
-type Tab = 'resumo' | 'exames' | 'medicamentos' | 'consultas' | 'especialidades' | 'diario'
+type Tab = 'resumo' | 'sono' | 'exames' | 'medicamentos' | 'consultas' | 'especialidades' | 'diario'
 const TABS: { key: Tab; label: string; icon: typeof Activity }[] = [
-  { key: 'resumo', label: 'Resumo', icon: Activity },
+  { key: 'resumo', label: 'Resumo', icon: Activity }, { key: 'sono', label: 'Sono', icon: Moon },
   { key: 'exames', label: 'Exames', icon: FlaskConical }, { key: 'medicamentos', label: 'Remédios', icon: Pill },
   { key: 'consultas', label: 'Consultas', icon: Stethoscope }, { key: 'especialidades', label: 'Especialidades', icon: ClipboardList },
   { key: 'diario', label: 'Diário', icon: NotebookPen },
@@ -1116,11 +1117,11 @@ export function HealthPage({ ownerId, embedded = false }: { ownerId?: string; em
   return (
     <div>
       {!embedded && (
-        <PageHeader title="Saúde e Medicina" subtitle="Resumo de tudo, exames, remédios, consultas, escalas por especialidade e diário."
+        <PageHeader title="Saúde e Medicina" subtitle="Resumo de tudo, sono, exames, remédios, consultas, escalas por especialidade e diário."
           actions={!readOnly && <Link to="/app/assistente" className="btn-outline"><Sparkles className="size-4" /> Pelo assistente</Link>} />
       )}
       {!readOnly && <PendingDrafts moduleKey="saude" moduleName="Saúde e Medicina" onDecided={() => setRk((k) => k + 1)} />}
-      <div className="mb-5 grid grid-cols-3 gap-1 rounded-xl sm:grid-cols-6 bg-stone-200/60 p-1 dark:bg-stone-800">
+      <div className="mb-5 grid grid-cols-4 gap-1 rounded-xl sm:grid-cols-7 bg-stone-200/60 p-1 dark:bg-stone-800">
         {TABS.map((t) => (
           <button key={t.key} onClick={() => { setTab(t.key); if (!embedded) nav({ search: `?aba=${t.key}` }, { replace: true }) }}
             className={`flex flex-col items-center gap-0.5 rounded-lg px-1 py-2 text-xs font-medium transition sm:flex-row sm:justify-center sm:gap-1.5 sm:text-sm ${tab === t.key ? 'bg-white text-stone-900 shadow-sm dark:bg-stone-950 dark:text-stone-50' : 'text-stone-600 dark:text-stone-400'}`}>
@@ -1129,6 +1130,7 @@ export function HealthPage({ ownerId, embedded = false }: { ownerId?: string; em
         ))}
       </div>
       {tab === 'resumo' && <HealthOverview key={rk} owner={owner} readOnly={readOnly} />}
+      {tab === 'sono' && <SleepTab key={rk} owner={owner} readOnly={readOnly} />}
       {tab === 'exames' && <ExamsTab key={rk} owner={owner} readOnly={readOnly} />}
       {tab === 'medicamentos' && <MedsTab key={rk} owner={owner} readOnly={readOnly} />}
       {tab === 'consultas' && <ConsultsTab key={rk} owner={owner} readOnly={readOnly} />}

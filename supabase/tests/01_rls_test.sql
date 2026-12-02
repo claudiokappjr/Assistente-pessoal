@@ -1456,6 +1456,20 @@ select test.ok((select count(*) = 0 from public.study_topics), 'Temas de estudo 
 rollback;
 
 
+-- Diário do sono: da pessoa; profissional só com autorização de Saúde; admin não vê
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.sleep_logs (night_of, bed_time, try_sleep_time, latency_min, awakenings, waso_min, wake_time, quality, caffeine_late)
+values ('2030-01-07', '23:00', '23:15', 20, 1, 10, '06:45', 4, true);
+select test.fails($$insert into public.sleep_logs (night_of, bed_time, wake_time) values ('2030-01-07', '23:30', '07:00')$$, 'Uma noite por dia');
+select test.fails($$insert into public.sleep_logs (night_of, bed_time, wake_time, quality) values ('2030-01-08', '23:30', '07:00', 9)$$, 'Qualidade vai de 1 a 5');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000e1';
+select test.ok((select count(*) = 0 from public.sleep_logs), 'Outra pessoa não vê o sono');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select test.ok((select count(*) = 0 from public.sleep_logs), 'Admin não vê o sono');
+rollback;
+
 -- Convite para criar a senha: só o servidor vê
 begin;
 insert into public.account_invites (token_hash, user_id, expires_at) values ('h1', '00000000-0000-0000-0000-00000000000a', now() + interval '14 days');
