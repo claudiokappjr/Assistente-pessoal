@@ -652,6 +652,63 @@ function qtyLabel(i: ShopItem) {
   return `${fmtNum(i.quantity)} ${UNIT_LABEL[i.unit ?? ''] ?? ''}`.trim()
 }
 
+interface FreeItem { id: string; name: string; quantity: string | null; done: boolean; done_at: string | null }
+
+/** Lista de compras livre: qualquer coisa, digitada aqui ou falada ao assistente ("comprar leite e pão"). */
+function FreeShopping({ owner, readOnly }: { owner: string; readOnly: boolean }) {
+  const [items, setItems] = useState<FreeItem[] | null>(null)
+  const [name, setName] = useState('')
+  const load = useCallback(async () => {
+    const since = new Date(Date.now() - 7 * 86400000).toISOString()
+    const { data } = await supabase.from('shopping_items').select('id, name, quantity, done, done_at').eq('owner_id', owner)
+      .or(`done.eq.false,done_at.gte.${since}`).order('done').order('created_at', { ascending: false }).limit(300)
+    setItems((data ?? []) as FreeItem[])
+  }, [owner])
+  useEffect(() => { void load() }, [load])
+  async function add(e: FormEvent) {
+    e.preventDefault()
+    const names = name.split(/[,;\n]/).map((x) => x.trim()).filter(Boolean)
+    if (!names.length) return
+    setName('')
+    await supabase.from('shopping_items').insert(names.map((n) => ({ name: n.slice(0, 120) })))
+    void load()
+  }
+  async function toggle(i: FreeItem) {
+    setItems((xs) => xs?.map((x) => (x.id === i.id ? { ...x, done: !x.done } : x)) ?? xs)
+    await supabase.from('shopping_items').update({ done: !i.done }).eq('id', i.id)
+  }
+  async function remove(i: FreeItem) { setItems((xs) => xs?.filter((x) => x.id !== i.id) ?? xs); await supabase.from('shopping_items').delete().eq('id', i.id) }
+  const pending = (items ?? []).filter((i) => !i.done)
+  return (
+    <section className="mb-6">
+      <h3 className="mb-2 text-sm font-semibold text-stone-600 dark:text-stone-300">Para comprar</h3>
+      {!readOnly && (
+        <form onSubmit={add} className="mb-2 flex gap-2">
+          <input className="input" placeholder="Ex.: leite, pão, sabão em pó" value={name} onChange={(e) => setName(e.target.value)} maxLength={500} />
+          <button className="btn-primary shrink-0" aria-label="Adicionar"><Plus className="size-4" /></button>
+        </form>
+      )}
+      {items === null ? <Spinner /> : items.length === 0 ? (
+        <p className="text-xs text-stone-500">Digite acima ou fale com o assistente: "comprar leite e pão". Itens marcados somem depois de 7 dias.</p>
+      ) : (
+        <ul className="divide-y divide-stone-100 overflow-hidden rounded-2xl border border-stone-200 bg-white dark:divide-stone-800 dark:border-stone-800 dark:bg-stone-900">
+          {items.map((i) => (
+            <li key={i.id} className="flex items-center gap-3 px-4 py-2.5">
+              <input type="checkbox" className="size-5 accent-brand-700" checked={i.done} disabled={readOnly} onChange={() => void toggle(i)} />
+              <span className={`flex-1 ${i.done ? 'text-stone-400 line-through' : 'font-medium'}`}>{i.name}{i.quantity ? <span className="ml-1 text-xs text-stone-500">({i.quantity})</span> : null}</span>
+              {!readOnly && <button className="text-stone-400 hover:text-rose-600" onClick={() => void remove(i)} aria-label="Apagar"><X className="size-4" /></button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {pending.length > 0 && !readOnly && (
+        <a className="btn-ghost mt-2 !py-1 text-sm" target="_blank" rel="noreferrer"
+          href={`https://wa.me/?text=${encodeURIComponent('Lista de compras\n' + pending.map((i) => `• ${i.name}${i.quantity ? ` (${i.quantity})` : ''}`).join('\n'))}`}><MessageCircle className="size-4" /> Enviar por WhatsApp</a>
+      )}
+    </section>
+  )
+}
+
 function ShoppingTab({ recipes, week, owner, readOnly }: { recipes: Recipe[]; week: ReturnType<typeof useWeek>; owner: string; readOnly: boolean }) {
   const { weekStart, setWeekStart, items } = week
   const [checked, setChecked] = useState<Set<string>>(new Set())
@@ -678,9 +735,11 @@ function ShoppingTab({ recipes, week, owner, readOnly }: { recipes: Recipe[]; we
 
   return (
     <div>
+      <FreeShopping owner={owner} readOnly={readOnly} />
+      <h3 className="mb-2 text-sm font-semibold text-stone-600 dark:text-stone-300">Das receitas da semana</h3>
       <WeekNav weekStart={weekStart} setWeekStart={setWeekStart} />
       {items === null ? <Spinner className="size-6" /> : list.length === 0 ? (
-        <EmptyState icon={ShoppingCart} title="Lista vazia">A lista é montada automaticamente com as receitas do cardápio desta semana.</EmptyState>
+        <p className="text-xs text-stone-500">Quando você coloca receitas no cardápio da semana, os ingredientes aparecem aqui somados.</p>
       ) : (
         <>
           {!readOnly && pending.length > 0 && (

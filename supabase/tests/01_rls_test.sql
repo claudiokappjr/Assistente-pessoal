@@ -1354,4 +1354,32 @@ select test.fails($$select * from public.push_take_due()$$, 'Usuário não dispa
 select test.fails($$select public.push_vapid()$$, 'Usuário não lê as chaves de aviso');
 rollback;
 
+
+-- Cultura, lugares e lista de compras (inclusive pelo assistente)
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.media_entries (title, kind, rating) values ('O Alquimista', 'livro', 8.5);
+insert into public.places (name, status) values ('Restaurante Teste', 'quero_ir');
+insert into public.shopping_items (name) values ('Leite');
+select test.fails($$insert into public.media_entries (title, rating) values ('X', 11)$$, 'Nota vai de 0 a 10');
+update public.shopping_items set done = true where name = 'Leite';
+select test.ok((select done_at is not null from public.shopping_items where name = 'Leite'), 'Item comprado guarda a hora');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select test.ok((select count(*) = 0 from public.media_entries where title = 'O Alquimista'), 'Leituras são privadas');
+select test.ok((select count(*) = 0 from public.places where name = 'Restaurante Teste'), 'Lugares são privados');
+reset role;
+insert into public.assistant_messages (id, owner_id, content_text, status) values ('72000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-00000000000a', 'x', 'processed');
+insert into public.assistant_drafts (id, owner_id, message_id, module_key, kind, title, data) values
+  ('72000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-00000000000a', '72000000-0000-0000-0000-0000000000d1', 'memorias', 'cultura', 'Duna', '{"tipo": "filme", "titulo": "Duna", "nota": 9, "resumo": "Lindo"}'),
+  ('72000000-0000-0000-0000-0000000000d3', '00000000-0000-0000-0000-00000000000a', '72000000-0000-0000-0000-0000000000d1', 'memorias', 'lugar', 'Bar X', '{"nome": "Bar X", "tipo_lugar": "bar", "status": "fui", "nota": 7}'),
+  ('72000000-0000-0000-0000-0000000000d4', '00000000-0000-0000-0000-00000000000a', '72000000-0000-0000-0000-0000000000d1', 'nutricao', 'compra', 'Compras', '{"itens": ["pão", "café", "sabão"]}');
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+update public.assistant_drafts set status = 'confirmed' where message_id = '72000000-0000-0000-0000-0000000000d1';
+select test.ok((select rating = 9 and kind = 'filme' from public.media_entries where title = 'Duna'), 'Assistente registra filme com nota');
+select test.ok((select status = 'fui' and kind = 'bar' and visited_on is not null from public.places where name = 'Bar X'), 'Assistente registra lugar visitado');
+select test.ok((select count(*) = 3 from public.shopping_items where name in ('pão', 'café', 'sabão')), 'Assistente põe vários itens na lista de compras');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

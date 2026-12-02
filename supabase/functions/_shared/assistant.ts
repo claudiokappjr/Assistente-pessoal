@@ -16,10 +16,10 @@ const KINDS: Record<string, string[]> = {
   agenda: ['compromisso', 'lembrete'],
   saude: ['sintoma', 'medicamento', 'consulta', 'exame', 'peso'],
   psicanalise: ['sonho', 'insight'],
-  nutricao: ['refeicao', 'agua', 'peso'],
+  nutricao: ['refeicao', 'agua', 'peso', 'compra'],
   exercicios: ['treino', 'peso'],
   ciclo: ['menstruacao', 'sintoma_ciclo', 'duracao_ciclo'],
-  memorias: ['nota', 'ideia', 'acontecimento'],
+  memorias: ['nota', 'ideia', 'acontecimento', 'cultura', 'lugar'],
 }
 
 interface FinNames { contas: string[]; despesa: string[]; receita: string[]; projetos: string[] }
@@ -64,9 +64,9 @@ Em "fields", informe pares campo/valor (valor sempre como texto). Campos sugerid
 - saude: descricao, intensidade (1-10), medicamento, dose, data, horario; consulta: especialidade, profissional, local
 - peso (em saude, nutricao ou exercicios, o que estiver habilitado; prefira saude): peso_kg, data
 - psicanalise: relato, emocoes, data
-- nutricao: refeicao, alimentos, quantidade_ml, data, horario
+- nutricao: refeicao, alimentos, quantidade_ml, data, horario; compra (coisas para comprar no mercado/loja, ex.: "comprar leite e pão"): itens (separados por vírgula), quantidade
 - ciclo: data_inicio, fluxo, sintomas, intensidade; duracao_ciclo (quando a pessoa diz quantos dias o ciclo dela costuma durar): duracao_dias
-- memorias: texto, tags${finSection(fin)}`
+- memorias: texto, tags; cultura (livro, série, filme, música ou podcast que leu/assistiu/ouviu): tipo (livro|serie|filme|musica|podcast), titulo, autor, nota (0 a 10, só se a pessoa disser), resumo (o que a pessoa achou, nas palavras dela), status (quero|andamento|concluido|abandonado), data; lugar (restaurante, bar, café, viagem ou passeio que quer ir ou já foi): nome, tipo_lugar (restaurante|bar|cafe|viagem|passeio|loja), cidade, status (quero_ir|fui), nota (0 a 10), observacao${finSection(fin)}`
 }
 
 // Saída estruturada (output_config.format). Regras do formato: todo objeto
@@ -110,8 +110,8 @@ const SCHEMA = {
 interface ClaudeItem { module_key: string; kind: string; title: string; fields: { campo: string; valor: string }[]; confidence: number; ambiguity: string }
 interface ClaudeResult { intent: string; reply: string; items: ClaudeItem[] }
 
-const NUMERIC = new Set(['valor_centavos', 'parcelas', 'duracao_min', 'series', 'repeticoes', 'carga_kg', 'distancia_km', 'intensidade', 'quantidade_ml', 'peso_kg', 'duracao_dias'])
-const LISTS = new Set(['alimentos', 'emocoes', 'sintomas', 'tags'])
+const NUMERIC = new Set(['nota', 'valor_centavos', 'parcelas', 'duracao_min', 'series', 'repeticoes', 'carga_kg', 'distancia_km', 'intensidade', 'quantidade_ml', 'peso_kg', 'duracao_dias'])
+const LISTS = new Set(['alimentos', 'emocoes', 'sintomas', 'tags', 'itens'])
 
 function toData(fields: ClaudeItem['fields']): Record<string, unknown> {
   const out: Record<string, unknown> = {}
