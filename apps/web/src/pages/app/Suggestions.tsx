@@ -1,4 +1,4 @@
-import { Lightbulb, Paperclip, Search, Send, X } from 'lucide-react'
+import { Lightbulb, Paperclip, Plus, Search, Send, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../../auth/AuthProvider'
 import { Alert, EmptyState, PageHeader, Spinner } from '../../components/ui'
@@ -25,20 +25,13 @@ function Attachments({ paths }: { paths: string[] }) {
 }
 
 /** Usuário liberado manda sugestões (com anexos: prints, PDFs, áudios, vídeos). */
-export function SuggestionsPage() {
-  const { session } = useAuth()
-  const uid = session!.user.id
-  const [list, setList] = useState<Sug[] | null>(null)
+/** Formulário de nova sugestão (com anexos). Usado pelo usuário liberado e pelo admin. */
+export function NewSuggestionForm({ uid, onSent }: { uid: string; onSent?: () => void }) {
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
   const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ kind: 'error' | 'success'; text: string } | null>(null)
-  const load = useCallback(async () => {
-    const { data } = await supabase.from('suggestions').select('*').eq('owner_id', uid).order('created_at', { ascending: false })
-    setList((data ?? []) as Sug[])
-  }, [uid])
-  useEffect(() => { void load() }, [load])
 
   async function send() {
     if (title.trim().length < 3) return setMsg({ kind: 'error', text: 'Dê um título curto para a sugestão.' })
@@ -56,26 +49,41 @@ export function SuggestionsPage() {
       const { error } = await supabase.from('suggestions').insert({ title: title.trim(), body: body.trim() || null, attachments: paths, page })
       if (error) throw error
       setTitle(''); setBody(''); setFiles([])
-      setMsg({ kind: 'success', text: 'Sugestão enviada! Obrigado. Você acompanha o andamento aqui embaixo.' })
-      void load()
+      setMsg({ kind: 'success', text: 'Sugestão registrada! Ela já aparece na lista.' })
+      onSent?.()
     } catch (e) { setMsg({ kind: 'error', text: errorMessage(e) }) } finally { setBusy(false) }
   }
 
   return (
+    <section className="card mb-6 space-y-3">
+      {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
+      <label className="block"><span className="label">Título</span><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={150} placeholder="Ex.: Na conciliação, poder dividir em 3 partes" /></label>
+      <label className="block"><span className="label">Detalhes</span><textarea className="input" rows={5} value={body} onChange={(e) => setBody(e.target.value)} maxLength={5000} placeholder="Onde fica, o que acontece hoje e como gostaria que fosse." /></label>
+      <div>
+        <label className="btn-outline cursor-pointer !py-2 text-sm"><Paperclip className="size-4" /> Anexar arquivos
+          <input type="file" multiple className="hidden" onChange={(e) => setFiles([...files, ...Array.from(e.target.files ?? [])])} /></label>
+        {files.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{files.map((f, i) => <span key={i} className="badge border border-stone-300 !px-2 !py-1 text-xs">{f.name}<button aria-label="Tirar" onClick={() => setFiles(files.filter((_, k) => k !== i))}><X className="size-3" /></button></span>)}</div>}
+        <p className="mt-1 text-[11px] text-stone-500">Evite mandar dados de saúde ou documentos pessoais nos anexos.</p>
+      </div>
+      <div className="flex justify-end"><button className="btn-primary" disabled={busy} onClick={() => void send()}>{busy ? <Spinner /> : <Send className="size-4" />} Enviar sugestão</button></div>
+    </section>
+  )
+}
+
+export function SuggestionsPage() {
+  const { session } = useAuth()
+  const uid = session!.user.id
+  const [list, setList] = useState<Sug[] | null>(null)
+  const load = useCallback(async () => {
+    const { data } = await supabase.from('suggestions').select('*').eq('owner_id', uid).order('created_at', { ascending: false })
+    setList((data ?? []) as Sug[])
+  }, [uid])
+  useEffect(() => { void load() }, [load])
+
+  return (
     <div>
       <PageHeader title="Sugestões" subtitle="Conte o que melhorar ou o que falta. Pode mandar prints, PDFs, áudios ou vídeos." />
-      <section className="card mb-6 space-y-3">
-        {msg && <Alert kind={msg.kind}>{msg.text}</Alert>}
-        <label className="block"><span className="label">Título</span><input className="input" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={150} placeholder="Ex.: Na conciliação, poder dividir em 3 partes" /></label>
-        <label className="block"><span className="label">Detalhes</span><textarea className="input" rows={5} value={body} onChange={(e) => setBody(e.target.value)} maxLength={5000} placeholder="Onde fica, o que acontece hoje e como gostaria que fosse." /></label>
-        <div>
-          <label className="btn-outline cursor-pointer !py-2 text-sm"><Paperclip className="size-4" /> Anexar arquivos
-            <input type="file" multiple className="hidden" onChange={(e) => setFiles([...files, ...Array.from(e.target.files ?? [])])} /></label>
-          {files.length > 0 && <div className="mt-2 flex flex-wrap gap-1">{files.map((f, i) => <span key={i} className="badge border border-stone-300 !px-2 !py-1 text-xs">{f.name}<button aria-label="Tirar" onClick={() => setFiles(files.filter((_, k) => k !== i))}><X className="size-3" /></button></span>)}</div>}
-          <p className="mt-1 text-[11px] text-stone-500">Evite mandar dados de saúde ou documentos pessoais nos anexos.</p>
-        </div>
-        <div className="flex justify-end"><button className="btn-primary" disabled={busy} onClick={() => void send()}>{busy ? <Spinner /> : <Send className="size-4" />} Enviar sugestão</button></div>
-      </section>
+      <NewSuggestionForm uid={uid} onSent={() => void load()} />
       <h2 className="mb-2 text-lg font-bold">Minhas sugestões</h2>
       {list === null ? <Spinner className="size-6" /> : list.length === 0 ? <EmptyState icon={Lightbulb} title="Nenhuma ainda">Sua primeira sugestão aparece aqui.</EmptyState> : (
         <ul className="space-y-2">{list.map((s) => (
@@ -94,6 +102,8 @@ export function SuggestionsPage() {
 
 /** Admin: quem pode mandar sugestões e a lista de sugestões recebidas. */
 export function AdminSuggestionsPage() {
+  const { session } = useAuth()
+  const [writing, setWriting] = useState(false)
   const [list, setList] = useState<Sug[] | null>(null)
   const [people, setPeople] = useState<{ user_id: string; full_name: string | null; has_access: boolean }[]>([])
   const [q, setQ] = useState('')
@@ -120,7 +130,9 @@ export function AdminSuggestionsPage() {
 
   return (
     <div>
-      <PageHeader title="Sugestões" subtitle="Libere quem pode mandar sugestões e acompanhe o que chegou." />
+      <PageHeader title="Sugestões" subtitle="Registre o que quer mudar, libere quem pode mandar sugestões e acompanhe o que chegou."
+        actions={<button className={writing ? 'btn-outline' : 'btn-primary'} onClick={() => setWriting(!writing)}>{writing ? <X className="size-4" /> : <Plus className="size-4" />} {writing ? 'Fechar' : 'Nova sugestão'}</button>} />
+      {writing && session && <NewSuggestionForm uid={session.user.id} onSent={() => void load()} />}
       {err && <div className="mb-3"><Alert>{err}</Alert></div>}
       <section className="card mb-5">
         <h2 className="text-base font-bold">Quem pode mandar sugestões</h2>

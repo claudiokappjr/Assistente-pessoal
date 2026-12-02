@@ -1409,4 +1409,15 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
 select test.ok((select count(*) = 0 from public.pro_client_notes), 'Outro profissional não vê');
 rollback;
 
+
+-- Admin registra sugestão direto
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+insert into public.suggestions (title) values ('Botão nova sugestão');
+select test.ok((select count(*) = 1 from public.suggestions where title = 'Botão nova sugestão'), 'Admin registra sugestão sem estar na lista');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000e1';
+select test.fails($$insert into public.suggestions (title) values ('Sem acesso')$$, 'Quem não foi liberado não envia sugestão');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'
