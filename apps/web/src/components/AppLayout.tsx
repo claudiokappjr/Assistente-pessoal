@@ -1,4 +1,4 @@
-import {
+import { GraduationCap,
   Activity, Apple, BarChart3, CalendarCheck, Brain, Briefcase, CalendarDays, CircleUser, Dumbbell, HeartPulse, Home, Inbox,
   LayoutGrid, Link2, LogOut, Menu, MessageCircle, Moon, ScrollText, Settings, Shield, Sparkles, UserPlus, Users, Wallet, X,
   Rocket, Star, Lightbulb, type LucideIcon,
@@ -25,7 +25,7 @@ interface Item { to: string; label: string; icon: LucideIcon; module?: string; e
 
 export const MODULE_ICONS: Record<string, LucideIcon> = {
   agenda: CalendarDays, financas: Wallet, saude: HeartPulse, psicanalise: Moon,
-  nutricao: Apple, exercicios: Dumbbell, ciclo: Activity, memorias: Sparkles, mistico: Star,
+  nutricao: Apple, exercicios: Dumbbell, ciclo: Activity, memorias: Sparkles, mistico: Star, estudos: GraduationCap,
 }
 
 const NAV: Record<Area, Item[]> = {
@@ -40,6 +40,7 @@ const NAV: Record<Area, Item[]> = {
     { to: '/app/exercicios', label: 'Exercícios', icon: Dumbbell, module: 'exercicios' },
     { to: '/app/ciclo', label: 'Ciclo', icon: Activity, module: 'ciclo' },
     { to: '/app/memorias', label: 'Memórias', icon: Sparkles, module: 'memorias' },
+    { to: '/app/estudos', label: 'Estudos', icon: GraduationCap, module: 'estudos' },
     { to: '/app/mistico', label: 'Místico', icon: Star, module: 'mistico' },
     { to: '/app/consultas', label: 'Minhas consultas', icon: CalendarCheck },
     { to: '/app/profissionais', label: 'Meus profissionais', icon: Users },

@@ -139,6 +139,15 @@ const GUIDES: { prefix: string; end?: boolean; guide: Guide }[] = [
   ], steps: [
     { emoji: '📝', title: 'Guardar a primeira memória', to: '/app/memorias', check: own('memory_entries') },
   ] } },
+  { prefix: '/app/estudos', guide: { key: 'estudos', title: 'Estudos', emoji: '🎓', lesson: [
+    { emoji: '📝', title: 'Seus temas', body: 'Na aba Temas, coloque o que precisa estudar, quantas horas acha que leva, a importância e a data da prova. Dá para colar vários temas, um por linha.' },
+    { emoji: '⏰', title: 'Seu tempo', body: 'Em Meu tempo, diga quanto tempo tem por dia e em quais dias, ou marque horários certos da semana (ex.: seg 19h às 21h).' },
+    { emoji: '🗓️', title: 'Cronograma', body: 'O app distribui os temas no seu tempo, priorizando o que é mais importante e com prova mais perto, e coloca revisões. Pode mandar para a Agenda com aviso no celular.' },
+  ], steps: [
+    { emoji: '📝', title: 'Cadastrar os temas', to: '/app/estudos?aba=temas', check: own('study_topics') },
+    { emoji: '⏰', title: 'Dizer seu tempo disponível', to: '/app/estudos?aba=tempo', check: own('study_prefs') },
+    { emoji: '🗓️', title: 'Gerar o cronograma', to: '/app/estudos', check: own('study_sessions') },
+  ] } },
   { prefix: '/app/mistico', guide: { key: 'mistico', title: 'Místico', emoji: '🔮', lesson: [
     { emoji: '🌅', title: 'Frase do dia', body: 'Na primeira vez que abre o app no dia aparece uma frase nova. Elas não se repetem.' },
     { emoji: '♈', title: 'Seu signo', body: 'Vem da data de nascimento da anamnese (ou escolha aqui). Todo dia tem um horóscopo curto.' },
