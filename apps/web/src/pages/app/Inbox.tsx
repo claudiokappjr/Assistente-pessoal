@@ -1,4 +1,4 @@
-import { AlertTriangle, Camera, Check, CircleHelp, ExternalLink, Inbox, Mic, Pencil, RotateCw, Send, Sparkles, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Camera, Check, CircleHelp, ExternalLink, Inbox, Mic, Pencil, RotateCw, Send, Sparkles, Square, Trash2, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
@@ -98,7 +98,7 @@ async function shrinkImage(file: File): Promise<{ media_type: string; data: stri
 }
 
 // Ditado por voz do próprio navegador (grátis; funciona no Chrome/Android e no Safari do iPhone).
-type SpeechRec = { lang: string; interimResults: boolean; continuous: boolean; start: () => void; stop: () => void; onresult: ((e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null; onend: (() => void) | null; onerror: (() => void) | null }
+type SpeechRec = { lang: string; interimResults: boolean; continuous: boolean; start: () => void; stop: () => void; onstart: (() => void) | null; onresult: ((e: { resultIndex: number; results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null; onend: (() => void) | null; onerror: ((e: { error: string }) => void) | null }
 const SpeechCtor = (typeof window !== 'undefined' ? ((window as unknown as { SpeechRecognition?: new () => SpeechRec; webkitSpeechRecognition?: new () => SpeechRec }).SpeechRecognition ?? (window as unknown as { webkitSpeechRecognition?: new () => SpeechRec }).webkitSpeechRecognition) : undefined)
 
 export function Composer({ onSent, autoFocus, compact = false }: { onSent?: () => void; autoFocus?: boolean; compact?: boolean }) {
@@ -107,7 +107,16 @@ export function Composer({ onSent, autoFocus, compact = false }: { onSent?: () =
   const [msg, setMsg] = useState<{ kind: 'error' | 'success' | 'info'; text: string } | null>(null)
   const [photo, setPhoto] = useState<{ media_type: string; data: string; preview: string } | null>(null)
   const [listening, setListening] = useState<SpeechRec | null>(null)
+  const [heard, setHeard] = useState(false)
+  const [secs, setSecs] = useState(0)
+  const baseText = useRef('')
   const uid = useAuth().session?.user.id
+  useEffect(() => {
+    if (!listening) return
+    setSecs(0)
+    const t = setInterval(() => setSecs((x) => x + 1), 1000)
+    return () => clearInterval(t)
+  }, [listening])
 
   async function send(e?: FormEvent) {
     e?.preventDefault()
@@ -144,15 +153,61 @@ export function Composer({ onSent, autoFocus, compact = false }: { onSent?: () =
     try { setPhoto(await shrinkImage(f)) } catch { setMsg({ kind: 'error', text: 'Não consegui abrir essa foto. Tente tirar print e enviar o print.' }) }
   }
 
+  const isIOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+  const standalone = window.matchMedia?.('(display-mode: standalone)').matches || (navigator as unknown as { standalone?: boolean }).standalone === true
+  const KEYBOARD_TIP = isIOS ? 'Use o microfone do teclado: toque no campo de texto e no 🎤 ao lado da barra de espaço.' : 'Use o microfone do teclado: toque no campo de texto e no 🎤 do teclado.'
+
+  /** Pede a permissão do microfone ao celular (abre a pergunta "Permitir microfone?"). */
+  async function askMicPermission() {
+    try {
+      const st = await navigator.mediaDevices?.getUserMedia({ audio: true })
+      st?.getTracks().forEach((t) => t.stop())
+      return true
+    } catch { return false }
+  }
+
   function dictate() {
     if (listening) { listening.stop(); return }
-    if (!SpeechCtor) return setMsg({ kind: 'info', text: 'Seu navegador não tem ditado. Dica: toque no microfone do teclado do celular e fale.' })
+    if (!SpeechCtor) return setMsg({ kind: 'info', text: `Este navegador não faz ditado. ${KEYBOARD_TIP}` })
     const r = new SpeechCtor()
-    r.lang = 'pt-BR'; r.interimResults = false; r.continuous = false
-    r.onresult = (ev) => { const t = Array.from(ev.results).map((x) => x[0].transcript).join(' '); setText((old) => (old ? `${old} ${t}` : t)) }
+    r.lang = 'pt-BR'; r.interimResults = true; r.continuous = !isIOS
+    baseText.current = text ? `${text.trim()} ` : ''
+    setHeard(false); setMsg(null)
+    r.onstart = () => setListening(r)
+    r.onresult = (ev) => {
+      // Mostra o texto enquanto a pessoa fala (assim dá para ver que está gravando).
+      let finals = '', interim = ''
+      for (let i = 0; i < ev.results.length; i++) {
+        const t = ev.results[i][0].transcript
+        if (ev.results[i].isFinal) finals += t; else interim += t
+      }
+      setHeard(true)
+      setText(`${baseText.current}${finals}${interim}`.replace(/\s+/g, ' '))
+    }
     r.onend = () => setListening(null)
-    r.onerror = () => { setListening(null); setMsg({ kind: 'info', text: 'Não consegui ouvir. Verifique a permissão do microfone ou use o microfone do teclado.' }) }
-    setListening(r); r.start()
+    r.onerror = (e) => {
+      setListening(null)
+      const code = e?.error ?? ''
+      if (code === 'not-allowed') {
+        void askMicPermission().then((ok) => setMsg({ kind: 'info', text: ok
+          ? 'Microfone liberado. Toque no 🎤 de novo e fale.'
+          : isIOS ? 'O microfone está bloqueado. No iPhone: Ajustes → Safari → Microfone → Permitir. Depois toque no 🎤 de novo.'
+            : 'O microfone está bloqueado. Toque no cadeado ao lado do endereço (ou em Configurações do site) → Microfone → Permitir. Depois toque no 🎤 de novo.' }))
+      } else if (code === 'service-not-allowed') {
+        setMsg({ kind: 'info', text: isIOS && standalone
+          ? `No app instalado do iPhone a Apple não libera o ditado do navegador. ${KEYBOARD_TIP}`
+          : `O ditado do navegador está desligado neste celular. ${KEYBOARD_TIP}` })
+      } else if (code === 'no-speech') {
+        setMsg({ kind: 'info', text: 'Não ouvi nada. Toque no 🎤 e fale logo em seguida, perto do celular.' })
+      } else if (code === 'audio-capture') {
+        setMsg({ kind: 'info', text: 'Não achei o microfone. Veja se outro app (ligação, WhatsApp) está usando e tente de novo.' })
+      } else if (code === 'network') {
+        setMsg({ kind: 'info', text: `O ditado precisa de internet. ${KEYBOARD_TIP}` })
+      } else if (code !== 'aborted') {
+        setMsg({ kind: 'info', text: `Não consegui ouvir. ${KEYBOARD_TIP}` })
+      }
+    }
+    try { r.start(); setListening(r) } catch { setMsg({ kind: 'info', text: `Não consegui ligar o microfone. ${KEYBOARD_TIP}` }) }
   }
 
   return (
@@ -173,10 +228,18 @@ export function Composer({ onSent, autoFocus, compact = false }: { onSent?: () =
           <button type="button" aria-label="Tirar foto" className="absolute -right-2 -top-2 rounded-full bg-white p-0.5 shadow" onClick={() => setPhoto(null)}><X className="size-4" /></button>
         </div>
       )}
+      {listening && (
+        <div className="mb-2 flex items-center gap-2 rounded-2xl bg-rose-50 px-3 py-2 text-sm text-rose-800 dark:bg-rose-950/40 dark:text-rose-200" role="status">
+          <span className="relative flex size-3"><span className="absolute inline-flex size-full animate-ping rounded-full bg-rose-400 opacity-75" /><span className="relative inline-flex size-3 rounded-full bg-rose-600" /></span>
+          <b>Gravando</b> <span className="tabular-nums">{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')}</span>
+          <span className="flex-1 truncate text-xs">{heard ? 'estou ouvindo ✓' : 'pode falar…'}</span>
+          <button type="button" className="rounded-xl bg-rose-600 px-3 py-1 text-xs font-bold text-white" onClick={() => listening.stop()}>Parar</button>
+        </div>
+      )}
       <div className="flex items-center gap-1.5 border-t border-stone-100 pt-2 dark:border-stone-800">
-        <button type="button" onClick={dictate} aria-label={listening ? 'Parar ditado' : 'Falar'} className={`btn-outline !p-2 ${listening ? 'animate-pulse !bg-rose-100 !text-rose-700' : ''}`}><Mic className="size-4" /></button>
+        <button type="button" onClick={dictate} aria-label={listening ? 'Parar de gravar' : 'Falar'} className={`btn-outline !p-2 ${listening ? '!border-rose-500 !bg-rose-500 !text-white' : ''}`}>{listening ? <Square className="size-4 fill-white" /> : <Mic className="size-4" />}</button>
         <label aria-label="Foto" className="btn-outline cursor-pointer !p-2"><Camera className="size-4" /><input type="file" accept="image/*" className="hidden" onChange={(e) => { void pick(e.target.files?.[0]); e.target.value = '' }} /></label>
-        <span className="flex-1 truncate px-1 text-xs text-stone-400">{listening ? 'Ouvindo… fale e toque de novo para parar' : 'Fale, escreva ou mande foto. Você confirma.'}</span>
+        <span className="flex-1 truncate px-1 text-xs text-stone-400">{listening ? '' : 'Fale, escreva ou mande foto. Você confirma.'}</span>
         <button className="btn-primary !py-2" disabled={busy || (!text.trim() && !photo)}>
           {busy ? <><Spinner /> Organizando…</> : <><Send className="size-4" /> Enviar</>}
         </button>
