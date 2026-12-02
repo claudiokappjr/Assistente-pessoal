@@ -7,7 +7,9 @@ import { markInstalled, useInstall } from '../lib/install'
 function HowTo({ platform }: { platform: 'ios' | 'android' | 'desktop' }) {
   const steps = platform === 'ios'
     ? [
-        { icon: <Share className="size-4" />, text: <>Toque em <b>Compartilhar</b> (o quadrado com a seta, embaixo no Safari)</> },
+        { icon: <Share className="size-4" />, text: /CriOS/.test(navigator.userAgent)
+          ? <>Toque em <b>Compartilhar</b> (o quadrado com a seta, ao lado do endereço no Chrome)</>
+          : <>Toque em <b>Compartilhar</b> (o quadrado com a seta, embaixo no Safari)</> },
         { icon: <SquarePlus className="size-4" />, text: <>Role e toque em <b>Adicionar à Tela de Início</b></> },
         { icon: <Smartphone className="size-4" />, text: <>Toque em <b>Adicionar</b>. O ícone roxo aparece na sua tela</> },
       ]
@@ -25,7 +27,7 @@ function HowTo({ platform }: { platform: 'ios' | 'android' | 'desktop' }) {
           <span className="text-stone-500">{s.icon}</span>
         </li>
       ))}
-      {platform === 'ios' && <li className="text-xs text-stone-500">No iPhone isso só funciona pelo <b>Safari</b>. Se abriu por outro app (WhatsApp, Instagram), toque em "Abrir no Safari" antes.</li>}
+      {platform === 'ios' && <li className="text-xs text-stone-500">No iPhone funciona pelo <b>Safari</b> ou pelo <b>Chrome</b>. Se abriu por outro app (WhatsApp, Instagram), toque em "Abrir no navegador" antes.</li>}
     </ol>
   )
 }
