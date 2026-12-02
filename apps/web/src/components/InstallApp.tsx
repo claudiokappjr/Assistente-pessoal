@@ -51,7 +51,7 @@ export function InstallSheet({ onClose, first = false }: { onClose: () => void; 
     <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40 p-2 sm:items-center" onClick={onClose}>
       <div className="card w-full max-w-md !p-5" onClick={(e) => e.stopPropagation()}>
         <div className="mb-3 flex items-start gap-3">
-          <img src="/icon-192.png" alt="" className="size-14 rounded-2xl" />
+          <img src="/icon-192.png?v=2" alt="" className="size-14 rounded-2xl" />
           <div className="flex-1">
             <h2 className="text-lg font-bold">{first ? 'Tenha o app na sua tela' : 'Instalar o app'}</h2>
             <p className="text-sm text-stone-500">Abre com um toque, em tela cheia, sem precisar digitar o endereço nem baixar da loja.</p>

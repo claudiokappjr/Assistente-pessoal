@@ -45,7 +45,7 @@ export function MysticSetup({ initial, onSaved, onCancel }: { initial: MysticPre
     setBusy(false)
     if (error) return setErr(error.message)
     try { localStorage.removeItem('frase-do-dia') } catch { /* mostra a frase nova */ }
-    void supabase.rpc('request_content_refresh')
+    void supabase.rpc('request_content_refresh').then(() => undefined)
     onSaved()
   }
   const Check = ({ k, emoji, label, hint }: { k: 'show_phrase' | 'show_sign' | 'show_tarot'; emoji: string; label: string; hint: string }) => (
@@ -98,9 +98,9 @@ export function useDailyContent(signKey: string | null, faith = '') {
     void supabase.from('daily_content').select('kind, sign, faith, text').eq('day', day).then(({ data }) => {
       const mine = data?.find((x) => x.kind === 'frase' && x.faith === fk)?.text ?? null
       const f = mine ?? data?.find((x) => x.kind === 'frase' && x.faith === '')?.text ?? null
-      if (f && !mine) void supabase.rpc('request_content_refresh') // frase da fé ainda não gerada: pede
+      if (f && !mine) void supabase.rpc('request_content_refresh').then(() => undefined) // frase da fé ainda não gerada: pede
       const h = signKey ? data?.find((x) => x.kind === 'signo' && x.sign === signKey)?.text ?? null : null
-      if (!f) void supabase.rpc('request_content_refresh') // conteúdo do mês ainda não gerado: pede (no máximo a cada 2 h)
+      if (!f) void supabase.rpc('request_content_refresh').then(() => undefined) // conteúdo do mês ainda não gerado: pede (no máximo a cada 2 h)
       setPhrase(f ?? FALLBACK_PHRASES[pick(day, FALLBACK_PHRASES.length)])
       setHoroscope(h); setLoaded(true)
     })

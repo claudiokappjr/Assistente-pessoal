@@ -1291,6 +1291,10 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
 select test.ok((select count(*) from public.suggestions) = 0, 'Outro usuário não vê sugestões alheias');
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
 select test.ok((select count(*) from public.admin_suggestions()) = 1, 'Admin vê as sugestões');
+update public.suggestions set status = 'feita' where title = 'Minha ideia';
+reset role;
+select test.ok((select done_at is not null from public.suggestions where title = 'Minha ideia'), 'Sugestão implantada guarda a data do check');
+set local role authenticated;
 select test.ok(public.admin_cost_extras() ? 'conteudo', 'Admin vê os custos extras de IA');
 rollback;
 
@@ -1373,13 +1377,16 @@ insert into public.assistant_messages (id, owner_id, content_text, status) value
 insert into public.assistant_drafts (id, owner_id, message_id, module_key, kind, title, data) values
   ('72000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-00000000000a', '72000000-0000-0000-0000-0000000000d1', 'memorias', 'cultura', 'Duna', '{"tipo": "filme", "titulo": "Duna", "nota": 9, "resumo": "Lindo"}'),
   ('72000000-0000-0000-0000-0000000000d3', '00000000-0000-0000-0000-00000000000a', '72000000-0000-0000-0000-0000000000d1', 'memorias', 'lugar', 'Bar X', '{"nome": "Bar X", "tipo_lugar": "bar", "status": "fui", "nota": 7}'),
-  ('72000000-0000-0000-0000-0000000000d4', '00000000-0000-0000-0000-00000000000a', '72000000-0000-0000-0000-0000000000d1', 'nutricao', 'compra', 'Compras', '{"itens": ["pão", "café", "sabão"]}');
+  ('72000000-0000-0000-0000-0000000000d4', '00000000-0000-0000-0000-00000000000a', '72000000-0000-0000-0000-0000000000d1', 'nutricao', 'compra', 'Compras', '{"itens": ["pão", "café", "sabão"]}'),
+  ('72000000-0000-0000-0000-0000000000d5', '00000000-0000-0000-0000-00000000000a', '72000000-0000-0000-0000-0000000000d1', 'nutricao', 'compra', 'Kit', '{"itens": ["kit de carne"], "data": "2030-12-10", "local": "Açougue"}');
 set local role authenticated;
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
 update public.assistant_drafts set status = 'confirmed' where message_id = '72000000-0000-0000-0000-0000000000d1';
 select test.ok((select rating = 9 and kind = 'filme' from public.media_entries where title = 'Duna'), 'Assistente registra filme com nota');
 select test.ok((select status = 'fui' and kind = 'bar' and visited_on is not null from public.places where name = 'Bar X'), 'Assistente registra lugar visitado');
 select test.ok((select count(*) = 3 from public.shopping_items where name in ('pão', 'café', 'sabão')), 'Assistente põe vários itens na lista de compras');
+select test.ok((select kind = 'lembrete' and title = 'Comprar: kit de carne' and location = 'Açougue' from public.agenda_events where source_draft_id = '72000000-0000-0000-0000-0000000000d5'), 'Compra com dia vira lembrete na Agenda');
+select test.ok((select count(*) = 0 from public.agenda_events where source_draft_id = '72000000-0000-0000-0000-0000000000d4'), 'Compra sem dia fica só na lista');
 rollback;
 
 

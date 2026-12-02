@@ -1,4 +1,4 @@
-import { Lightbulb, Paperclip, Plus, Search, Send, X } from 'lucide-react'
+import { Check, Lightbulb, Paperclip, Plus, Search, Send, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../../auth/AuthProvider'
 import { Alert, EmptyState, PageHeader, Spinner } from '../../components/ui'
@@ -8,10 +8,10 @@ const BUCKET = 'suggestion-files'
 const STATUS: Record<string, { label: string; cls: string }> = {
   nova: { label: 'Nova', cls: 'bg-sky-100 text-sky-800' },
   em_andamento: { label: 'Em andamento', cls: 'bg-amber-100 text-amber-800' },
-  feita: { label: 'Feita', cls: 'bg-emerald-100 text-emerald-800' },
+  feita: { label: '✓ Implantada', cls: 'bg-emerald-100 text-emerald-800' },
   recusada: { label: 'Não vamos fazer', cls: 'bg-stone-200 text-stone-700' },
 }
-interface Sug { id: string; title: string; body: string | null; page: string | null; attachments: string[]; status: string; admin_note: string | null; created_at: string; author?: string | null }
+interface Sug { id: string; title: string; body: string | null; page: string | null; attachments: string[]; status: string; admin_note: string | null; created_at: string; done_at?: string | null; author?: string | null }
 const dt = (s: string) => new Date(s).toLocaleDateString('pt-BR')
 const fileName = (p: string) => p.split('/').pop()?.replace(/^\d+-/, '') ?? p
 
@@ -87,9 +87,11 @@ export function SuggestionsPage() {
       <h2 className="mb-2 text-lg font-bold">Minhas sugestões</h2>
       {list === null ? <Spinner className="size-6" /> : list.length === 0 ? <EmptyState icon={Lightbulb} title="Nenhuma ainda">Sua primeira sugestão aparece aqui.</EmptyState> : (
         <ul className="space-y-2">{list.map((s) => (
-          <li key={s.id} className="card !p-3">
-            <div className="flex items-start gap-2"><b className="flex-1">{s.title}</b><span className={`badge ${STATUS[s.status]?.cls}`}>{STATUS[s.status]?.label}</span></div>
-            <div className="text-xs text-stone-500">{dt(s.created_at)}</div>
+          <li key={s.id} className={`card !p-3 ${s.status === 'feita' ? 'border-emerald-300' : ''}`}>
+            <div className="flex items-start gap-2">
+              {s.status === 'feita' && <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white"><Check className="size-4" /></span>}
+              <b className="flex-1">{s.title}</b><span className={`badge ${STATUS[s.status]?.cls}`}>{STATUS[s.status]?.label}</span></div>
+            <div className="text-xs text-stone-500">Enviada em {dt(s.created_at)}{s.done_at ? ` · implantada em ${dt(s.done_at)}` : ''}</div>
             {s.body && <p className="mt-1 whitespace-pre-wrap text-sm">{s.body}</p>}
             <Attachments paths={s.attachments} />
             {s.admin_note && <p className="mt-2 rounded-xl bg-brand-50 p-2 text-sm dark:bg-brand-900/30"><b>Resposta:</b> {s.admin_note}</p>}

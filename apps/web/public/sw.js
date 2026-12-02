@@ -3,7 +3,7 @@
 // - Dados (leituras do banco): sempre busca na internet; sem conexão, mostra a última cópia
 //   guardada NESTE aparelho. A cópia é apagada ao sair da conta ou ao trocar de usuário.
 // - Nada é gravado offline aqui: registros feitos sem internet ficam numa fila do app.
-const SHELL = 'shell-v4'
+const SHELL = 'shell-v5'
 const DATA = 'dados-v1'
 const OFFLINE = '/offline.html'
 // Consultas (RPC) que só leem dados e podem ser mostradas da cópia.

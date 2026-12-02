@@ -79,7 +79,7 @@ export function ThemeToggle() {
 export function Logo({ compact = false }: { compact?: boolean }) {
   return (
     <span className="flex items-center gap-2.5">
-      <img src="/icon.svg" alt="" className="size-8 rounded-lg" />
+      <img src="/icon.svg?v=2" alt="" className="size-8 rounded-lg" />
       {!compact && <span className="font-display text-lg font-semibold tracking-tight text-brand-700 dark:text-brand-300">Mandys</span>}
     </span>
   )

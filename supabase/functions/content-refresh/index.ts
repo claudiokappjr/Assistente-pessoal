@@ -10,12 +10,12 @@ const SIGNS: [string, string][] = [
   ['aries', 'Áries'], ['touro', 'Touro'], ['gemeos', 'Gêmeos'], ['cancer', 'Câncer'], ['leao', 'Leão'], ['virgem', 'Virgem'],
   ['libra', 'Libra'], ['escorpiao', 'Escorpião'], ['sagitario', 'Sagitário'], ['capricornio', 'Capricórnio'], ['aquario', 'Aquário'], ['peixes', 'Peixes'],
 ]
-// Tom da frase do dia para cada fé (a pessoa escolhe no Místico). Sem citar textos sagrados ao pé da letra:
-// pode mencionar a referência (ex.: "Salmo 23") para evitar citação errada.
+// Tom da frase do dia para cada fé (a pessoa escolhe no Místico). Para as fés cristãs, a frase
+// vem de um versículo (paráfrase curta) com a referência, para a pessoa poder conferir na Bíblia.
 const FAITHS: Record<string, string> = {
-  catolica: 'Tom de fé católica: confiança em Deus, Nossa Senhora e os santos, gratidão; pode citar a referência de um trecho bíblico conhecido (ex.: "Salmo 23"), sem transcrever.',
-  evangelica: 'Tom de fé evangélica: confiança em Deus e em Jesus, gratidão e fé no dia a dia; pode citar a referência de um versículo conhecido (ex.: "Filipenses 4:13"), sem transcrever.',
-  protestante: 'Tom de fé cristã protestante: graça, fé e esperança em Deus; pode citar a referência de um versículo conhecido, sem transcrever.',
+  catolica: 'Fé católica: cada frase é inspirada em um versículo bíblico conhecido (pode ser uma paráfrase fiel e curta) e termina com a referência entre parênteses, com capítulo e versículo (ex.: "(Salmo 23,1)"). Tom de confiança em Deus e gratidão.',
+  evangelica: 'Fé evangélica: cada frase é inspirada em um versículo bíblico conhecido (paráfrase fiel e curta) e termina com a referência entre parênteses, com capítulo e versículo (ex.: "(Filipenses 4:13)"). Tom de confiança em Deus e em Jesus.',
+  protestante: 'Fé cristã protestante: cada frase é inspirada em um versículo bíblico conhecido (paráfrase fiel e curta) e termina com a referência entre parênteses, com capítulo e versículo (ex.: "(Romanos 8:28)"). Tom de graça, fé e esperança.',
   espirita: 'Tom espírita: caridade, evolução, amor ao próximo e serenidade; pode mencionar ideias do Espiritismo de forma respeitosa.',
   matriz_africana: 'Tom de religiões de matriz africana (Umbanda e Candomblé): axé, força dos orixás e da natureza, ancestralidade, com respeito.',
   judaica: 'Tom de fé judaica: esperança, sabedoria, gratidão e tikun olam (melhorar o mundo), com respeito.',
