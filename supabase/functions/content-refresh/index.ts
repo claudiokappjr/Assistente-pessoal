@@ -10,6 +10,19 @@ const SIGNS: [string, string][] = [
   ['aries', 'Áries'], ['touro', 'Touro'], ['gemeos', 'Gêmeos'], ['cancer', 'Câncer'], ['leao', 'Leão'], ['virgem', 'Virgem'],
   ['libra', 'Libra'], ['escorpiao', 'Escorpião'], ['sagitario', 'Sagitário'], ['capricornio', 'Capricórnio'], ['aquario', 'Aquário'], ['peixes', 'Peixes'],
 ]
+// Tom da frase do dia para cada fé (a pessoa escolhe no Místico). Sem citar textos sagrados ao pé da letra:
+// pode mencionar a referência (ex.: "Salmo 23") para evitar citação errada.
+const FAITHS: Record<string, string> = {
+  catolica: 'Tom de fé católica: confiança em Deus, Nossa Senhora e os santos, gratidão; pode citar a referência de um trecho bíblico conhecido (ex.: "Salmo 23"), sem transcrever.',
+  evangelica: 'Tom de fé evangélica: confiança em Deus e em Jesus, gratidão e fé no dia a dia; pode citar a referência de um versículo conhecido (ex.: "Filipenses 4:13"), sem transcrever.',
+  protestante: 'Tom de fé cristã protestante: graça, fé e esperança em Deus; pode citar a referência de um versículo conhecido, sem transcrever.',
+  espirita: 'Tom espírita: caridade, evolução, amor ao próximo e serenidade; pode mencionar ideias do Espiritismo de forma respeitosa.',
+  matriz_africana: 'Tom de religiões de matriz africana (Umbanda e Candomblé): axé, força dos orixás e da natureza, ancestralidade, com respeito.',
+  judaica: 'Tom de fé judaica: esperança, sabedoria, gratidão e tikun olam (melhorar o mundo), com respeito.',
+  budista: 'Tom budista: atenção plena, compaixão, impermanência e serenidade.',
+  islamica: 'Tom de fé islâmica: confiança em Deus (Allah), paciência, gratidão e generosidade, com respeito.',
+  espiritualizada: 'Tom espiritualizado sem religião específica: gratidão ao universo, intuição, energia boa e propósito.',
+}
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const LIST = (desc: string) => ({
   type: 'object', additionalProperties: false, required: ['items'],
@@ -43,22 +56,29 @@ Deno.serve(async (req) => {
   const dates = Array.from({ length: days }, (_, i) => `${month}-${String(i + 1).padStart(2, '0')}`)
   const result = { frases: 0, signos: 0 }
 
-  // 1) Frases: só os dias que faltam; manda as últimas usadas para a IA não repetir.
-  const { data: have } = await db.from('daily_content').select('day').eq('kind', 'frase').gte('day', dates[0]).lte('day', dates[days - 1])
-  let missing = dates.filter((d) => !(have ?? []).some((h) => h.day === d))
-  for (let attempt = 0; attempt < 3 && missing.length; attempt++) {
-    const { data: recent } = await db.from('daily_content').select('text').eq('kind', 'frase').order('day', { ascending: false }).limit(150)
-    const r = await ask(
-      'Você escreve frases motivacionais curtas em português do Brasil para um app de bem-estar. Tom positivo, acolhedor e prático; nada de clichê religioso, promessas, culpa ou cobrança. Frases originais (não cite autores), de 8 a 25 palavras.',
-      `Escreva ${missing.length + 5} frases diferentes entre si. Não repita nem parafraseie estas já usadas:\n${(recent ?? []).map((x) => `- ${x.text}`).join('\n') || '(nenhuma)'}`,
-      'Lista de frases motivacionais.')
-    await logUsage(db, null, 'content-refresh', MODEL, r.usage)
-    for (const text of r.items) {
-      if (!missing.length) break
-      const { error } = await db.from('daily_content').insert({ day: missing[0], kind: 'frase', text })
-      if (!error) { missing = missing.slice(1); result.frases++ }
+  // 1) Frases: geral (sem religião) e uma versão para cada fé em uso. Só os dias que faltam;
+  // manda as últimas usadas para a IA não repetir.
+  const { data: inUse } = await db.rpc('mystic_faiths_in_use')
+  const faiths = ['', ...((inUse ?? []) as string[]).filter((f) => FAITHS[f])]
+  async function phrases(faith: string) {
+    const { data: have } = await db.from('daily_content').select('day').eq('kind', 'frase').eq('faith', faith).gte('day', dates[0]).lte('day', dates[days - 1])
+    let missing = dates.filter((d) => !(have ?? []).some((h) => h.day === d))
+    for (let attempt = 0; attempt < 3 && missing.length; attempt++) {
+      const { data: recent } = await db.from('daily_content').select('text').eq('kind', 'frase').eq('faith', faith).order('day', { ascending: false }).limit(120)
+      const tone = faith ? FAITHS[faith] : 'Tom positivo, acolhedor e prático; sem referência religiosa, sem clichê, promessas, culpa ou cobrança.'
+      const r = await ask(
+        `Você escreve frases motivacionais curtas em português do Brasil para um app de bem-estar. ${tone} Frases originais, de 8 a 30 palavras. Respeitosas, sem julgar outras crenças, sem promessas de cura ou de dinheiro.`,
+        `Escreva ${missing.length + 5} frases diferentes entre si. Não repita nem parafraseie estas já usadas:\n${(recent ?? []).map((x) => `- ${x.text}`).join('\n') || '(nenhuma)'}`,
+        'Lista de frases motivacionais.')
+      await logUsage(db, null, 'content-refresh', MODEL, r.usage)
+      for (const text of r.items) {
+        if (!missing.length) break
+        const { error } = await db.from('daily_content').insert({ day: missing[0], kind: 'frase', faith, text })
+        if (!error) { missing = missing.slice(1); result.frases++ }
+      }
     }
   }
+  const phrasesJob = Promise.all(faiths.map((f) => phrases(f).catch((e) => console.error('frases', f, e instanceof Error ? e.message : e))))
 
   // 2) Horóscopo: um texto por dia para cada signo que ainda não tem o mês completo.
   // Em paralelo, para caber no tempo máximo da função.
@@ -72,13 +92,14 @@ Deno.serve(async (req) => {
         `Signo: ${name}. Escreva ${todo.length} textos diferentes, um para cada dia do mês, variados entre si.`,
         `Lista com exatamente ${todo.length} textos.`)
       await logUsage(db, null, 'content-refresh', MODEL, r.usage)
-      const rows = todo.slice(0, r.items.length).map((day, i) => ({ day, kind: 'signo', sign: key, text: r.items[i] }))
+      const rows = todo.slice(0, r.items.length).map((day, i) => ({ day, kind: 'signo', sign: key, faith: '', text: r.items[i] }))
       if (rows.length) {
-        const { error } = await db.from('daily_content').upsert(rows, { onConflict: 'day,kind,sign', ignoreDuplicates: true })
+        const { error } = await db.from('daily_content').upsert(rows, { onConflict: 'day,kind,sign,faith', ignoreDuplicates: true })
         if (!error) result.signos += rows.length
         else console.error('signo', key, error.message)
       }
     } catch (e) { console.error('content-refresh signo', key, e instanceof Error ? e.message : e) }
   }))
+  await phrasesJob
   return json({ month, ...result })
 })

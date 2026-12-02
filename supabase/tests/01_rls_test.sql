@@ -1382,4 +1382,18 @@ select test.ok((select status = 'fui' and kind = 'bar' and visited_on is not nul
 select test.ok((select count(*) = 3 from public.shopping_items where name in ('pão', 'café', 'sabão')), 'Assistente põe vários itens na lista de compras');
 rollback;
 
+
+-- Místico: preferências e religião (dado sensível, só a pessoa)
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select test.fails($$insert into public.mystic_prefs (faith) values ('catolica')$$, 'Religião só com consentimento');
+insert into public.mystic_prefs (faith, faith_consent_at, show_tarot) values ('catolica', now(), false);
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select test.ok((select count(*) = 0 from public.mystic_prefs), 'Admin não vê religião de ninguém');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+select test.ok((select count(*) = 0 from public.mystic_prefs), 'Profissional não vê religião do cliente');
+select test.fails($$select public.mystic_faiths_in_use()$$, 'Lista de fés em uso só para o servidor');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

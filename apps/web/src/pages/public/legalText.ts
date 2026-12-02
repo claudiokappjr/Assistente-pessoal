@@ -88,6 +88,7 @@ export const PRIVACY: LegalSection[] = [
     'Cadastro: nome, e-mail, telefone (WhatsApp), senha (guardada de forma cifrada), plano e histórico de pagamentos.',
     'O que você registra: compromissos, finanças (contas, extratos, patrimônio), memórias e anotações.',
     'Dados pessoais sensíveis de saúde: anamnese (data de nascimento, sexo, altura, peso, doenças próprias e na família, alergias, hábitos), exames, receitas, medicamentos, consultas, sintomas, alimentação, exercícios, ciclo menstrual, sonhos e registros emocionais, e prontuário feito por profissionais.',
+    'Convicção religiosa (opcional, só se você escolher no Místico e autorizar): usada apenas para personalizar a frase do dia. Só você vê; não é compartilhada com profissionais nem com a administração, e você pode apagar a qualquer momento.',
     'Dados de uso: data e hora de acesso, endereço IP, tipo de aparelho e registros técnicos (logs), além da contagem de mensagens e de uso de IA, sem o conteúdo, para controle de custos e limites.',
   ] },
   { title: 'Para que usamos e com qual base legal', body: [

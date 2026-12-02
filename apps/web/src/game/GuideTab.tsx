@@ -33,6 +33,7 @@ const GUIDES: { prefix: string; end?: boolean; guide: Guide }[] = [
     { emoji: '📲', title: 'Instalar o app no celular', to: '/app?instalar=1', label: 'Instalar', local: 'installed' },
     { emoji: '📱', title: 'Conectar o WhatsApp', to: '/app/configuracoes', label: 'Conectar', check: { table: 'whatsapp_identities', col: 'user_id', not: ['verified_at', 'null'] } },
     { emoji: '💬', title: 'Mandar o primeiro registro ao assistente', to: '/app/assistente', label: 'Mandar', check: own('assistant_drafts') },
+    { emoji: '🔮', title: 'Escolher o que ver no Místico (frase, signo, cartas)', to: '/app/mistico', label: 'Escolher', check: own('mystic_prefs') },
   ] } },
   { prefix: '/app/caixa-de-entrada', guide: { key: 'caixa', title: 'Caixa de entrada', emoji: '📥', lesson: [
     { emoji: '📥', title: 'O que é a caixa de entrada', body: 'Tudo que você manda ao assistente e que ele não teve certeza de onde guardar aparece aqui. Confira, ajuste e confirme — aí vai para o módulo certo.' },
