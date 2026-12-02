@@ -23,7 +23,8 @@ import { PsychPage } from './modules/psych/PsychPage'
 import { MyProfessionalsPage } from './pages/app/Professionals'
 import { SettingsPage } from './pages/app/Settings'
 import { BecomeProfessionalPage, ProClientDetailPage, ProClientsPage, ProDashboardPage, ProProfilePage } from './pages/pro/Pro'
-import { ForgotPasswordPage, LoginPage, ResetPasswordPage, SignupPage } from './pages/public/Auth'
+import { AcceptInvitePage, ForgotPasswordPage, LoginPage, ResetPasswordPage, SignupPage } from './pages/public/Auth'
+import { WelcomePage } from './pages/app/Welcome'
 import { LandingPage, LegalPage, ProfessionalsCatalogPage } from './pages/public/Landing'
 import { PricingPage } from './pages/public/Pricing'
 import { MysticPage } from './modules/mystic/MysticPage'
@@ -58,6 +59,8 @@ export default function App() {
           <Route path="/cadastro" element={<RedirectIfAuthed><SignupPage /></RedirectIfAuthed>} />
           <Route path="/esqueci-a-senha" element={<ForgotPasswordPage />} />
           <Route path="/nova-senha" element={<RequireAuth><ResetPasswordPage /></RequireAuth>} />
+          <Route path="/convite/:token" element={<AcceptInvitePage />} />
+          <Route path="/bem-vindo" element={<RequireAuth><WelcomePage /></RequireAuth>} />
 
           <Route path="/app" element={<RequireAuth><AppLayout area="app" /></RequireAuth>}>
             <Route index element={<DashboardPage />} />

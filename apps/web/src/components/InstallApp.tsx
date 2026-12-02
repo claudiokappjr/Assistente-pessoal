@@ -4,7 +4,7 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { markInstalled, useInstall } from '../lib/install'
 
 /** Explicação passo a passo (iPhone e Android sem o aviso automático). */
-function HowTo({ platform }: { platform: 'ios' | 'android' | 'desktop' }) {
+export function HowTo({ platform }: { platform: 'ios' | 'android' | 'desktop' }) {
   const steps = platform === 'ios'
     ? [
         { icon: <Share className="size-4" />, text: /CriOS/.test(navigator.userAgent)

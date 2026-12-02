@@ -14,7 +14,7 @@ import { BasicsPrompt } from '../modules/wellness/HealthProfile'
 import { DailyPhrase } from '../modules/mystic/MysticPage'
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthProvider'
 import { usePendingCounts } from '../lib/pending'
 import { STATUS_LABEL } from '../lib/types'
@@ -166,6 +166,9 @@ export function AppLayout({ area }: { area: Area }) {
       </div>
     </div>
   )
+
+  // Quem acabou de entrar passa primeiro pelas boas-vindas (instalar, nome, dados, religião).
+  if (area === 'app' && accountLoaded && profile && !profile.onboarded_at) return <Navigate to="/bem-vindo" replace />
 
   return (
     <GameProvider>

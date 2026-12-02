@@ -1455,4 +1455,26 @@ select test.fails($$insert into public.study_sessions (topic_id, planned_on, min
 select test.ok((select count(*) = 0 from public.study_topics), 'Temas de estudo são privados');
 rollback;
 
+
+-- Convite para criar a senha: só o servidor vê
+begin;
+insert into public.account_invites (token_hash, user_id, expires_at) values ('h1', '00000000-0000-0000-0000-00000000000a', now() + interval '14 days');
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+select test.fails($$select * from public.account_invites$$, 'Usuário não lê convites (nem o próprio)');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select test.fails($$select * from public.account_invites$$, 'Admin não lê convites pelo app');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+update public.profiles set onboarded_at = now() where id = '00000000-0000-0000-0000-00000000000a';
+select test.ok((select onboarded_at is not null from public.profiles where id = '00000000-0000-0000-0000-00000000000a'), 'Pessoa conclui as boas-vindas');
+reset role;
+insert into public.professional_client_links (professional_id, client_id, invited_by, status) values ('00000000-0000-0000-0000-00000000000d', '00000000-0000-0000-0000-0000000000e1', '00000000-0000-0000-0000-00000000000d', 'active') on conflict do nothing;
+update auth.users set last_sign_in_at = null where id = '00000000-0000-0000-0000-0000000000e1';
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000d';
+select test.ok((select '00000000-0000-0000-0000-0000000000e1'::uuid in (select public.pro_clients_never_signed_in())), 'Profissional vê cliente que ainda não criou a senha');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select test.ok((select '00000000-0000-0000-0000-0000000000e1'::uuid not in (select public.pro_clients_never_signed_in())), 'Outro profissional não vê esse cliente');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

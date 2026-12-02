@@ -231,6 +231,7 @@ export function ProClientsPage() {
   const chosen = wanted ?? proPlan?.pro_modules ?? []
   const toggle = (k: string) => setWanted(chosen.includes(k) ? chosen.filter((x) => x !== k) : [...chosen, k])
 
+  const [pendingAccess, setPendingAccess] = useState<Set<string>>(new Set())
   const load = useCallback(async () => {
     const [l, c, m] = await Promise.all([
       supabase.from('professional_client_links').select('*').eq('professional_id', uid).order('created_at', { ascending: false }),
@@ -242,6 +243,8 @@ export function ProClientsPage() {
     const profiles = ids.length ? ((await supabase.from('profiles').select('id, full_name').in('id', ids)).data ?? []) : []
     const notes = ids.length ? ((await supabase.from('pro_client_notes').select('client_id, label, phone').in('client_id', ids)).data ?? []) as { client_id: string; label: string | null; phone: string | null }[] : []
     const consents = (c.data ?? []) as Consent[]
+    const { data: never } = await supabase.rpc('pro_clients_never_signed_in')
+    setPendingAccess(new Set((never ?? []) as string[]))
     setModules((m.data ?? []) as Module[])
     setRows(links.map((x) => ({ ...x, profile: profiles.find((p) => p.id === x.client_id), note: notes.find((n) => n.client_id === x.client_id), consents: consents.filter((k) => k.client_id === x.client_id) })))
   }, [uid])
@@ -283,7 +286,7 @@ export function ProClientsPage() {
             <span className="text-xs text-stone-500">{proPlan.seats_used} de {proPlan.seats} vagas em uso</span>
           </div>
           <div className="grid gap-2 sm:grid-cols-2">
-            <input className="input" value={clientName} onChange={(e) => setClientName(e.target.value)} placeholder="Nome completo" required />
+            <input className="input" value={clientName} onChange={(e) => setClientName(e.target.value)} placeholder="Nome (opcional)" />
             <input type="email" className="input" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="cliente@email.com" required />
           </div>
           {proPlan.pro_modules.length > 0 && (
@@ -312,7 +315,8 @@ export function ProClientsPage() {
       )}
       <div className="overflow-hidden rounded-2xl border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900">
         {rows?.filter((r) => r.status !== 'ended' || showEnded).filter((r) => `${r.note?.label ?? ''} ${r.profile?.full_name ?? ''}`.toLowerCase().includes(q.toLowerCase())).map((r) => (
-          <RouterLink to={`/pro/clientes/${r.client_id}`} key={r.id} className={`flex flex-wrap items-center gap-3 border-b border-stone-100 px-4 py-3 last:border-0 hover:bg-stone-50 dark:border-stone-800 dark:hover:bg-stone-800/50 ${r.status === 'ended' ? 'opacity-60' : ''}`}>
+          <div key={r.id} className="border-b border-stone-100 last:border-0 dark:border-stone-800">
+          <RouterLink to={`/pro/clientes/${r.client_id}`} className={`flex flex-wrap items-center gap-3 px-4 py-3 hover:bg-stone-50 dark:hover:bg-stone-800/50 ${r.status === 'ended' ? 'opacity-60' : ''}`}>
             <div className="min-w-0 flex-1">
               <div className="font-medium">{r.note?.label || r.profile?.full_name || 'Cliente'}{r.note?.label && r.profile?.full_name && r.note.label !== r.profile.full_name && <span className="ml-1 text-xs font-normal text-stone-500">({r.profile.full_name})</span>}</div>
               <div className="text-xs text-stone-500">
@@ -320,9 +324,15 @@ export function ProClientsPage() {
                 {' · '}desde {formatDate(r.created_at)}
               </div>
             </div>
-            {statusBadge(r.status)}
+            {pendingAccess.has(r.client_id) && r.status !== 'ended' ? <span className="badge bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">Ainda não criou a senha</span> : statusBadge(r.status)}
             <ChevronRight className="size-4 text-stone-400" />
           </RouterLink>
+          {pendingAccess.has(r.client_id) && r.status !== 'ended' && (
+            <div className="flex flex-wrap items-center gap-2 px-4 pb-3">
+              <AccessLinkButton userId={r.client_id} name={r.note?.label || r.profile?.full_name || ''} className="btn-outline !px-2.5 !py-1.5 text-xs" />
+            </div>
+          )}
+          </div>
         ))}
       </div>
       {(rows ?? []).some((r) => r.status === 'ended') && (

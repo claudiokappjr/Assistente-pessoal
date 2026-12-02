@@ -67,7 +67,8 @@ export function ProPlanPicker({ planKey, setPlanKey, selected, setSelected }: {
 /** Mostra o link de primeiro acesso com botões de copiar e enviar por WhatsApp. */
 export function AccessLink({ link, name }: { link: string; name: string }) {
   const [copied, setCopied] = useState(false)
-  const text = `Olá, ${name.split(' ')[0]}! Toque no link para criar sua senha na Mandys, sua assistente pessoal: ${link}`
+  const first = name.includes('@') ? '' : name.split(' ')[0]
+  const text = `Olá${first ? `, ${first}` : ''}! Toque no link para criar sua senha na Mandys, sua assistente pessoal. Depois é só seguir os passos: ${link}`
   return (
     <div className="rounded-xl border border-brand-200 bg-brand-50/60 p-3 dark:border-brand-900 dark:bg-brand-900/20">
       <p className="text-sm font-medium">Link pronto. Envie para a pessoa:</p>
@@ -78,7 +79,7 @@ export function AccessLink({ link, name }: { link: string; name: string }) {
           {copied ? <Check className="size-4" /> : <Copy className="size-4" />} {copied ? 'Copiado' : 'Copiar link'}
         </button>
       </div>
-      <p className="mt-2 text-xs text-stone-500">O link funciona uma única vez e expira. Se expirar, a pessoa entra na tela de login, toca em "Esqueci a senha" e usa este mesmo e-mail.</p>
+      <p className="mt-2 text-xs text-stone-500">O link vale por 14 dias e serve até a pessoa criar a senha. Se perder ou expirar, gere outro aqui (o anterior deixa de valer).</p>
     </div>
   )
 }
@@ -98,7 +99,7 @@ export function AccessLinkButton({ userId, name, reset = false, className = 'btn
   }
   return (
     <>
-      <button type="button" className={className} disabled={busy} onClick={() => void generate()}><KeyRound className="size-3.5" /> {reset ? 'Link para redefinir senha' : 'Link de acesso'}</button>
+      <button type="button" className={className} disabled={busy} onClick={() => void generate()}><KeyRound className="size-3.5" /> {reset ? 'Link para redefinir senha' : 'Link para criar a senha'}</button>
       {(link || error) && (
         <div className="basis-full">
           {error ? <p className="mt-2 text-xs text-red-700 dark:text-red-400">{error}</p> : <div className="mt-2"><AccessLink link={link} name={name} /></div>}

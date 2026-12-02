@@ -1,13 +1,13 @@
 import { Briefcase, Eye, EyeOff, MailCheck, User } from 'lucide-react'
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ProPlanPicker, usePlansAndModules } from '../../components/plans'
 import { LEGAL_VERSION } from './legalText'
 import { money } from '../../modules/config'
 import type { Specialty } from '../../lib/types'
 import { Alert, Logo, Spinner } from '../../components/ui'
 import { InstallButton } from '../../components/InstallApp'
-import { errorMessage, supabase } from '../../lib/supabase'
+import { callFunction, errorMessage, supabase } from '../../lib/supabase'
 
 function AuthShell({ title, subtitle, children, footer }: { title: string; subtitle?: string; children: ReactNode; footer?: ReactNode }) {
   return (
@@ -310,6 +310,84 @@ export function ResetPasswordPage() {
           <PasswordInput id="password" value={password} onChange={setPassword} autoComplete="new-password" />
         </div>
         <button className="btn-primary w-full" disabled={busy}>{busy && <Spinner />} Salvar</button>
+      </form>
+    </AuthShell>
+  )
+}
+
+/**
+ * Convite (/convite/<código>): a pessoa cadastrada só com o e-mail cria a senha aqui
+ * e já entra no app, indo para as boas-vindas.
+ */
+export function AcceptInvitePage() {
+  const { token = '' } = useParams()
+  const navigate = useNavigate()
+  const [info, setInfo] = useState<{ name: string; email: string } | null>(null)
+  const [fatal, setFatal] = useState<{ text: string; used?: boolean } | null>(null)
+  const [password, setPassword] = useState('')
+  const [password2, setPassword2] = useState('')
+  const [accepted, setAccepted] = useState(false)
+  const [healthOk, setHealthOk] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    void callFunction<{ name: string; email: string; used?: boolean }>('invite-accept', { action: 'info', token }).then(({ data, error }) => {
+      if (data) setInfo(data)
+      else setFatal({ text: error ?? 'Link inválido.', used: /usado/.test(error ?? '') })
+    })
+  }, [token])
+
+  async function submit(e: FormEvent) {
+    e.preventDefault()
+    setError('')
+    if (password !== password2) return setError('As duas senhas não são iguais.')
+    if (!accepted || !healthOk) return setError('Para continuar, marque as duas caixinhas de aceite.')
+    setBusy(true)
+    const { data, error } = await callFunction<{ email: string }>('invite-accept', { action: 'accept', token, password, terms_version: LEGAL_VERSION })
+    if (error || !data) { setBusy(false); return setError(error ?? 'Não foi possível salvar a senha.') }
+    await supabase.auth.signOut({ scope: 'local' })
+    const { error: e2 } = await supabase.auth.signInWithPassword({ email: data.email, password })
+    setBusy(false)
+    if (e2) return setError('Senha criada! Agora entre com seu e-mail e essa senha.')
+    navigate('/bem-vindo', { replace: true })
+  }
+
+  if (fatal) {
+    return (
+      <AuthShell title={fatal.used ? 'Você já criou sua senha' : 'Link não vale mais'}>
+        <Alert kind="info">{fatal.text}</Alert>
+        <Link to="/entrar" className="btn-primary mt-4 w-full">Ir para o login</Link>
+      </AuthShell>
+    )
+  }
+  if (!info) return <AuthShell title="Abrindo seu convite…"><Spinner className="size-6" /></AuthShell>
+  return (
+    <AuthShell title={info.name ? `Olá, ${info.name}! Crie sua senha` : 'Bem-vindo! Crie sua senha'} subtitle="Sua conta já está pronta. Falta só a senha para você entrar sempre que quiser.">
+      <form onSubmit={submit} className="space-y-4">
+        <div>
+          <span className="label">Seu e-mail de acesso</span>
+          <div className="input bg-stone-50 text-stone-600 dark:bg-stone-900">{info.email}</div>
+        </div>
+        <div>
+          <label className="label" htmlFor="pw1">Crie uma senha</label>
+          <PasswordInput id="pw1" value={password} onChange={setPassword} autoComplete="new-password" />
+          <p className="mt-1 text-xs text-stone-500">Pelo menos 8 caracteres, com letras e números.</p>
+        </div>
+        <div>
+          <label className="label" htmlFor="pw2">Repita a senha</label>
+          <PasswordInput id="pw2" value={password2} onChange={setPassword2} autoComplete="new-password" />
+        </div>
+        <label className="flex items-start gap-2.5 text-sm text-stone-600 dark:text-stone-400">
+          <input type="checkbox" className="mt-0.5 size-4 accent-brand-700" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
+          <span>Li e aceito os <Link to="/termos" className="underline">termos de uso</Link> e a <Link to="/privacidade" className="underline">política de privacidade</Link>.</span>
+        </label>
+        <label className="flex items-start gap-2.5 text-sm text-stone-600 dark:text-stone-400">
+          <input type="checkbox" className="mt-0.5 size-4 accent-brand-700" checked={healthOk} onChange={(e) => setHealthOk(e.target.checked)} />
+          <span>Autorizo o tratamento dos meus dados de saúde para o funcionamento do aplicativo, como explicado na política de privacidade. Posso retirar quando quiser.</span>
+        </label>
+        {error && <Alert>{error}</Alert>}
+        <button className="btn-primary w-full !py-3" disabled={busy}>{busy && <Spinner />} Criar senha e entrar</button>
       </form>
     </AuthShell>
   )

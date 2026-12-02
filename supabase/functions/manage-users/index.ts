@@ -15,6 +15,21 @@ const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
 const SITE_URL = Deno.env.get('SITE_URL') ?? 'https://assistente-pessoal-pink.vercel.app'
+const INVITE_DAYS = 14
+const toHex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('')
+
+/** Convite nosso para criar a senha: vale 14 dias e só é gasto quando a senha é salva
+ *  (a prévia do WhatsApp não estraga o link). Guarda só o hash; convites antigos da pessoa deixam de valer. */
+// deno-lint-ignore no-explicit-any
+async function makeInvite(db: any, userId: string, createdBy: string) {
+  const raw = crypto.getRandomValues(new Uint8Array(32))
+  const token = btoa(String.fromCharCode(...raw)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  const hash = toHex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))
+  await db.from('account_invites').delete().eq('user_id', userId).is('used_at', null)
+  const { error } = await db.from('account_invites').insert({ token_hash: hash, user_id: userId, created_by: createdBy, expires_at: new Date(Date.now() + INVITE_DAYS * 86400000).toISOString() })
+  if (error) throw new Error(error.message)
+  return `${SITE_URL}/convite/${token}`
+}
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const passwordProblem = (p?: string) =>
   !p || p.length < 8 ? 'A senha precisa ter pelo menos 8 caracteres.' : p.length > 72 ? 'Senha longa demais (máx. 72).' : !/[A-Za-z]/.test(p) || !/\d/.test(p) ? 'Use letras e números na senha.' : null
@@ -86,19 +101,16 @@ Deno.serve(async (req) => {
     if (isReset && !admin) {
       return json({ error: 'Esta pessoa já acessou a conta. Para trocar a senha, ela usa "Configurações → Alterar senha" ou peça ao suporte.' }, 409)
     }
-    const { data, error } = await db.auth.admin.generateLink({
-      type: 'recovery',
-      email: target.user.email,
-      options: { redirectTo: `${SITE_URL}/nova-senha?boas-vindas=1` },
-    })
-    if (error) return json({ error: error.message }, 400)
+    let link: string
+    try { link = await makeInvite(db, body.user_id, caller.id) } catch (e) { return json({ error: e instanceof Error ? e.message : 'Falha ao gerar o link' }, 400) }
     await db.from('audit_logs').insert({ actor_id: caller.id, subject_id: body.user_id, action: 'access_link', table_name: 'auth.users', record_id: body.user_id, changes: { motivo: isReset ? 'link de redefinição de senha gerado pelo administrador' : 'link de primeiro acesso gerado' } })
-    return json({ ok: true, action_link: data.properties?.action_link, name: target.user.user_metadata?.full_name ?? target.user.email })
+    return json({ ok: true, action_link: link, name: target.user.user_metadata?.full_name ?? '' })
   }
   const email = (body.email ?? '').trim().toLowerCase()
   const fullName = (body.full_name ?? '').trim()
   if (!EMAIL_RE.test(email)) return json({ error: 'E-mail inválido' }, 400)
-  if (fullName.length < 2) return json({ error: 'Informe o nome completo' }, 400)
+  // Profissional pode cadastrar só com o e-mail: o nome a própria pessoa coloca nas boas-vindas.
+  if (fullName.length < 2 && body.mode !== 'professional') return json({ error: 'Informe o nome completo' }, 400)
 
   const { data: roles } = await db.from('user_roles').select('role').eq('user_id', caller.id)
   const isAdmin = (roles ?? []).some((r) => r.role === 'admin')
@@ -113,13 +125,10 @@ Deno.serve(async (req) => {
   const existingId = (existing as string | null) ?? null
 
   async function createWithLink() {
-    const { data, error } = await db.auth.admin.generateLink({
-      type: 'invite',
-      email,
-      options: { data: { full_name: fullName }, redirectTo: `${SITE_URL}/nova-senha?boas-vindas=1` },
-    })
+    // Conta criada sem senha; a pessoa cria a senha pelo nosso link de convite.
+    const { data, error } = await db.auth.admin.createUser({ email, email_confirm: true, user_metadata: fullName ? { full_name: fullName } : {} })
     if (error || !data?.user) throw new Error(error?.message ?? 'Falha ao criar conta')
-    return { userId: data.user.id, link: data.properties?.action_link as string }
+    return { userId: data.user.id, link: await makeInvite(db, data.user.id, caller!.id) }
   }
 
   // ------------------------------------------------------------ Admin
