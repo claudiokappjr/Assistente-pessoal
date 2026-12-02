@@ -1337,4 +1337,21 @@ select test.ok((select account_id = '70000000-0000-0000-0000-0000000000a1' and p
                   from public.finance_transactions where source_draft_id = '70000000-0000-0000-0000-0000000000d2'), 'Despesa do assistente cai na conta, projeto e categoria certos');
 rollback;
 
+
+-- Avisos da agenda (push)
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.agenda_events (id, title, starts_at, notify_before_min) values ('71000000-0000-0000-0000-0000000000a1', 'Dentista', '2030-01-10 15:00-03', 30);
+select test.ok((select notify_at = '2030-01-10 14:30-03'::timestamptz from public.agenda_events where id = '71000000-0000-0000-0000-0000000000a1'), 'Aviso calculado 30 min antes');
+insert into public.push_subscriptions (endpoint, p256dh, auth) values ('https://push.exemplo/ana', 'k', 'a');
+select test.fails($$insert into public.push_subscriptions (owner_id, endpoint, p256dh, auth) values ('00000000-0000-0000-0000-00000000000b', 'https://push.exemplo/x', 'k', 'a')$$, 'Ninguém cadastra aparelho em nome de outro');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+select test.ok((select count(*) = 0 from public.push_subscriptions where endpoint = 'https://push.exemplo/ana'), 'Aparelho de outra pessoa não aparece');
+select public.push_register('https://push.exemplo/ana', 'k2', 'a2');
+select test.ok((select count(*) = 1 from public.push_subscriptions where endpoint = 'https://push.exemplo/ana'), 'Mesmo aparelho passa para a conta que está usando');
+select test.fails($$select * from public.push_take_due()$$, 'Usuário não dispara avisos');
+select test.fails($$select public.push_vapid()$$, 'Usuário não lê as chaves de aviso');
+rollback;
+
 \echo 'TODOS OS TESTES PASSARAM'

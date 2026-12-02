@@ -82,14 +82,16 @@ export const MODULES: Record<string, ModuleConfig> = {
       { key: 'duration_min', label: 'Duração (min)', type: 'number', half: true },
       { key: 'location', label: 'Local', type: 'text', half: true },
       { key: 'with_whom', label: 'Com quem', type: 'text' },
+      { key: 'notify_before_min', label: 'Avisar no celular', type: 'select', half: true, options: [
+        { value: '', label: 'Não avisar' }, { value: '0', label: 'Na hora' }, { value: '10', label: '10 min antes' }, { value: '30', label: '30 min antes' },
+        { value: '60', label: '1 hora antes' }, { value: '180', label: '3 horas antes' }, { value: '1440', label: '1 dia antes' }] },
       { key: 'done', label: 'Concluído', type: 'checkbox' },
       { key: 'notes', label: 'Observações', type: 'textarea' },
     ],
-    defaults: () => ({ kind: 'compromisso', starts_at: nowLocal() }),
+    defaults: () => ({ kind: 'compromisso', starts_at: nowLocal(), notify_before_min: '30' }),
     primary: (r) => String(r.title ?? ''),
     secondary: (r) => join(timeOf(r.starts_at), r.duration_min ? `${r.duration_min} min` : null, r.location as string, r.with_whom as string),
     badge: (r) => (r.done ? { text: 'Concluído', tone: 'stone' } : r.kind === 'lembrete' ? { text: 'Lembrete', tone: 'amber' } : null),
-    note: 'Lembretes automáticos e integração com o Google Agenda chegam com a Fase 3.',
   },
   exercicios: {
     key: 'exercicios', table: 'exercise_logs', title: 'Exercícios', subtitle: 'Treinos e atividades realizadas.',

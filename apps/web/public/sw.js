@@ -3,7 +3,7 @@
 // - Dados (leituras do banco): sempre busca na internet; sem conexão, mostra a última cópia
 //   guardada NESTE aparelho. A cópia é apagada ao sair da conta ou ao trocar de usuário.
 // - Nada é gravado offline aqui: registros feitos sem internet ficam numa fila do app.
-const SHELL = 'shell-v2'
+const SHELL = 'shell-v3'
 const DATA = 'dados-v1'
 const OFFLINE = '/offline.html'
 // Consultas (RPC) que só leem dados e podem ser mostradas da cópia.
@@ -81,4 +81,21 @@ self.addEventListener('fetch', (e) => {
     const rpc = url.pathname.split('/rest/v1/rpc/')[1]
     if (req.method === 'POST' && rpc && READ_RPC.includes(rpc)) { e.respondWith(bodyKey(req).then((k) => networkFirstData(req, k))); return }
   }
+})
+
+// Avisos da agenda (push): aparecem mesmo com o app fechado.
+self.addEventListener('push', (e) => {
+  let d = {}
+  try { d = e.data ? e.data.json() : {} } catch { d = { title: e.data ? e.data.text() : 'Assistente' } }
+  e.waitUntil(self.registration.showNotification(d.title || 'Assistente', {
+    body: d.body || '', icon: '/icon-192.png', badge: '/icon-192.png', tag: d.tag, data: { url: d.url || '/app/agenda' },
+  }))
+})
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close()
+  const url = (e.notification.data && e.notification.data.url) || '/app/agenda'
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    for (const c of list) { if ('focus' in c) { c.navigate(url); return c.focus() } }
+    return self.clients.openWindow(url)
+  }))
 })

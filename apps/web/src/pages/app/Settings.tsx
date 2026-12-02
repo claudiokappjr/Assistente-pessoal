@@ -4,6 +4,14 @@ import { useAuth } from '../../auth/AuthProvider'
 import { Alert, EmptyState, PageHeader, Spinner } from '../../components/ui'
 import { MySubscriptionCard } from '../../components/MyPlan'
 import { InstallButton } from '../../components/InstallApp'
+import { PushCard } from '../../components/PushCard'
+import { isStandalone } from '../../lib/install'
+
+/** Aberto pelo ícone do app: confirma que já está instalado (o botão de instalar some). */
+function InstalledNote() {
+  if (!isStandalone()) return null
+  return <div className="card !py-3 text-sm">✓ <b>App instalado neste celular.</b> Você está usando pelo ícone da tela de início.</div>
+}
 import { formatDateTime, formatPhone, toE164 } from '../../lib/format'
 import { errorMessage, supabase } from '../../lib/supabase'
 import type { AuditLog, WhatsappIdentity } from '../../lib/types'
@@ -20,6 +28,8 @@ export function SettingsPage() {
     <div className="space-y-8">
       <PageHeader title="Configurações" subtitle="Seu perfil, canais e privacidade." />
       <InstallButton className="btn-primary w-full !py-3 lg:hidden" />
+      <InstalledNote />
+      <PushCard />
       <ProfileSection />
       <MySubscriptionCard />
       <PasswordSection />
