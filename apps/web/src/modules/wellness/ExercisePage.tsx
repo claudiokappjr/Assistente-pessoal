@@ -8,6 +8,7 @@ import { MODULES } from '../config'
 import { ModulePage } from '../ModulePage'
 import { PendingDrafts } from '../../components/PendingDrafts'
 import { BarChart, CumulativeChart, Ring, fmtInt, useCountUp, useGoals, useShown } from './charts'
+import { AiWarning } from './goals'
 import { GoalsButton, GoalsModal, PlanCard } from './goals'
 import { WeightCard } from './WeightCard'
 import { PlanDocuments } from '../../components/PlanDocuments'
@@ -69,6 +70,7 @@ function Coach({ rows, goals, elapsed, daysInMonth, isCurrent }: {
   return (
     <section className="card">
       <h3 className="mb-1 text-sm font-semibold">Como foi e o que fazer para bater a meta</h3>
+      <div className="mb-2"><AiWarning who="professor de educação física" /></div>
       <p className="mb-2 text-xs text-stone-500">Último: {last.activity} em {last.performed_on.slice(8, 10)}/{last.performed_on.slice(5, 7)} · {lastS.est ? '~' : ''}{fmtInt(n(last.duration_min))} min{last.kcal ? ` · ${fmtInt(n(last.kcal))} kcal` : ''}{last.intensity ? ` · ${last.intensity}` : ''}</p>
       <div className="space-y-1.5">
         {bars.map((b) => (
@@ -81,7 +83,6 @@ function Coach({ rows, goals, elapsed, daysInMonth, isCurrent }: {
       </div>
       <ul className="mt-3 space-y-1 text-sm">{tips.map((t, i) => <li key={i} className="flex gap-2"><span>💡</span><span>{t}</span></li>)}</ul>
       {lastS.est && <p className="mt-2 text-[11px] text-stone-400">~ Duração estimada pelas séries (cerca de 2 min por série com descanso). Informe o tempo real no registro para ficar mais preciso.</p>}
-      <p className="mt-2 text-[11px] text-stone-400">Sugestões automáticas e gerais. Respeite seus limites e, se tiver alguma condição de saúde, siga a orientação do seu médico ou educador físico.</p>
     </section>
   )
 }

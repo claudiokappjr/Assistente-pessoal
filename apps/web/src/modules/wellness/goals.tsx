@@ -268,6 +268,21 @@ interface Diet {
   meals: { meal: string; time: string; items: DietItem[]; kcal: number; protein_g: number; carbs_g: number; fat_g: number }[]
   tips: string[]; totals: { kcal: number; protein_g: number; carbs_g: number; fat_g: number }
   goal: { kcal: number; protein_g: number | null; carbs_g: number | null; fat_g: number | null }
+  correlations?: { source: string; finding: string; adjustment: string }[]
+  used?: { exames: boolean; exames_alterados: number; treinos_dias: number; sono_noites: number }
+}
+const SOURCE: Record<string, { label: string; emoji: string }> = {
+  exames: { label: 'Exames', emoji: '🧪' }, treinos: { label: 'Treinos', emoji: '🏃' }, sono: { label: 'Sono', emoji: '🌙' }, anamnese: { label: 'Seu histórico', emoji: '📋' },
+}
+
+/** Aviso fixo: sugestão de IA não substitui o profissional. */
+export function AiWarning({ who }: { who: 'nutricionista' | 'professor de educação física' }) {
+  return (
+    <div className="flex gap-2.5 rounded-2xl border-2 border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
+      <span className="text-lg leading-none">⚠️</span>
+      <p><b>Sugestão criada por inteligência artificial, sem respaldo técnico.</b> Não use antes de conversar com seu {who}. Ele é quem pode avaliar e montar o plano certo para você.</p>
+    </div>
+  )
 }
 export function DietPanel({ owner, goals, readOnly, onChanged, onOpenGoals }: { owner: string; goals: Goals | null; readOnly: boolean; onChanged: () => void; onOpenGoals: () => void }) {
   const [prefs, setPrefs] = useState(goals?.diet_preferences ?? '')
@@ -311,6 +326,7 @@ export function DietPanel({ owner, goals, readOnly, onChanged, onOpenGoals }: { 
       )}
       {diet && (
         <div key={goals.diet_generated_at ?? ''} className="space-y-3">
+          <AiWarning who="nutricionista" />
           <div className="card grid grid-cols-2 gap-3 sm:grid-cols-4">
             <MeterBar label="Calorias" value={diet.totals.kcal} goal={diet.goal.kcal} unit="kcal" color="bg-emerald-500" />
             <MeterBar label="Proteína" value={diet.totals.protein_g} goal={diet.goal.protein_g} unit="g" color="bg-sky-500" delay={100} />
@@ -333,8 +349,25 @@ export function DietPanel({ owner, goals, readOnly, onChanged, onOpenGoals }: { 
               </li>
             ))}
           </ul>
+          {diet.correlations && diet.correlations.length > 0 && (
+            <div className="card">
+              <div className="mb-1 text-sm font-semibold">Por que o cardápio ficou assim</div>
+              <p className="mb-2 text-xs text-stone-500">Ligações que a IA fez com o que você registrou no app:</p>
+              <ul className="space-y-2.5">{diet.correlations.map((c, i) => (
+                <li key={i} className="text-sm">
+                  <div className="font-medium">{SOURCE[c.source]?.emoji ?? '•'} {SOURCE[c.source]?.label ?? c.source}: <span className="font-normal">{c.finding}</span></div>
+                  <div className="pl-6 text-stone-600 dark:text-stone-300">→ {c.adjustment}</div>
+                </li>
+              ))}</ul>
+            </div>
+          )}
+          {diet.used && (
+            <p className="text-xs text-stone-500">
+              Dados usados: {[diet.used.exames ? `exames${diet.used.exames_alterados ? ` (${diet.used.exames_alterados} fora da referência)` : ' (todos na referência)'}` : 'sem exames', diet.used.treinos_dias ? `${diet.used.treinos_dias} dias de treino em 30 dias` : 'sem treinos recentes', diet.used.sono_noites >= 3 ? `${diet.used.sono_noites} noites de sono` : 'sono não registrado'].join(' · ')}.
+              {' '}Quanto mais você registra, mais a sugestão se ajusta.
+            </p>
+          )}
           {diet.tips.length > 0 && <div className="card"><div className="mb-1 text-sm font-semibold">Dicas</div><ul className="list-disc space-y-0.5 pl-5 text-sm text-stone-600 dark:text-stone-300">{diet.tips.map((t) => <li key={t}>{t}</li>)}</ul></div>}
-          <p className="text-[11px] text-stone-400">Sugestão de um dia gerada pela IA a partir das suas metas — é um exemplo, não uma prescrição. Para um plano individual, procure um nutricionista.</p>
         </div>
       )}
     </div>

@@ -24,7 +24,7 @@ const cors = {
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
 const SCHEMA = {
-  type: 'object', additionalProperties: false, required: ['meals', 'tips'],
+  type: 'object', additionalProperties: false, required: ['meals', 'tips', 'correlations'],
   properties: {
     meals: {
       type: 'array',
@@ -47,6 +47,18 @@ const SCHEMA = {
       },
     },
     tips: { type: 'array', items: { type: 'string' }, description: '2 a 4 dicas práticas curtas ligadas ao objetivo.' },
+    correlations: {
+      type: 'array',
+      description: 'Uma entrada para cada dado da pessoa que mudou o cardápio (exames, treinos, sono, anamnese). Vazio se nada foi usado.',
+      items: {
+        type: 'object', additionalProperties: false, required: ['source', 'finding', 'adjustment'],
+        properties: {
+          source: { type: 'string', enum: ['exames', 'treinos', 'sono', 'anamnese'] },
+          finding: { type: 'string', description: 'O que foi visto nos dados, em linguagem simples (ex.: "Colesterol LDL acima da referência no exame de 10/11").' },
+          adjustment: { type: 'string', description: 'O que mudou no cardápio por causa disso (ex.: "mais aveia, feijão e peixe; menos fritura").' },
+        },
+      },
+    },
   },
 }
 const GOAL_LABEL: Record<string, string> = {
@@ -169,12 +181,56 @@ Regras: valores aproximados pela tabela TACO; quantidades em medidas da lista de
 
   if (!g?.kcal_day) return json({ error: 'Defina suas metas primeiro (botão Metas).' }, 400)
 
+  // Dados registrados pela própria pessoa que ajudam a ajustar o cardápio.
+  const since = (d: number) => new Date(Date.now() - d * 864e5).toISOString().slice(0, 10)
+  const [labs, ex, sl] = await Promise.all([
+    db.from('lab_results').select('marker, value, value_text, unit, ref_low, ref_high, ref_text, flag, measured_on, lab_exams!inner(collected_on)')
+      .eq('owner_id', user.id).eq('is_previous', false).gte('lab_exams.collected_on', since(365)).order('created_at', { ascending: false }).limit(300),
+    db.from('exercise_logs').select('activity, performed_on, duration_min, kcal, intensity').eq('owner_id', user.id).gte('performed_on', since(30)),
+    db.from('sleep_logs').select('night_of, bed_time, try_sleep_time, latency_min, waso_min, wake_time, quality').eq('owner_id', user.id).gte('night_of', since(14)),
+  ])
+  // Exames: só o resultado mais recente de cada marcador, e só os fora da faixa (ou marcados como alterados).
+  const seen = new Set<string>()
+  const altered: string[] = []
+  // deno-lint-ignore no-explicit-any
+  for (const r of (labs.data ?? []) as any[]) {
+    const k = String(r.marker).toLowerCase()
+    if (seen.has(k)) continue
+    seen.add(k)
+    const v = r.value != null ? Number(r.value) : null
+    const flagged = ['alto', 'baixo', 'alterado'].includes(String(r.flag ?? '').toLowerCase())
+    const out = flagged || (r.flag !== 'normal' && v != null && ((r.ref_low != null && v < Number(r.ref_low)) || (r.ref_high != null && v > Number(r.ref_high))))
+    if (!out) continue
+    const date = r.lab_exams?.collected_on ?? r.measured_on
+    altered.push(`${r.marker}: ${v ?? r.value_text ?? ''} ${r.unit ?? ''} (referência ${r.ref_text ?? [r.ref_low, r.ref_high].filter((x: unknown) => x != null).join(' a ')}${date ? `; exame de ${String(date).split('-').reverse().join('/')}` : ''})`)
+  }
+  // deno-lint-ignore no-explicit-any
+  const exRows = (ex.data ?? []) as any[]
+  const exDays = new Set(exRows.map((r) => r.performed_on)).size
+  const exMin = exRows.reduce((a, r) => a + Number(r.duration_min ?? 0), 0)
+  const exKcal = exRows.reduce((a, r) => a + Number(r.kcal ?? 0), 0)
+  const acts = [...new Set(exRows.map((r) => String(r.activity).toLowerCase()))].slice(0, 6)
+  const toMin = (t: string | null) => (t ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)) : null)
+  // deno-lint-ignore no-explicit-any
+  const nights = ((sl.data ?? []) as any[]).map((n) => {
+    const start = toMin(n.try_sleep_time) ?? toMin(n.bed_time)!
+    return { min: Math.max(0, ((toMin(n.wake_time)! - start + 1440) % 1440) - (n.latency_min ?? 0) - (n.waso_min ?? 0)), q: n.quality as number | null }
+  })
+  const avgSleep = nights.length ? nights.reduce((a, n) => a + n.min, 0) / nights.length : 0
+  const qs = nights.filter((n) => n.q).map((n) => n.q!)
+  const context = [
+    altered.length ? `Exames de sangue da pessoa (últimos 12 meses), só os resultados FORA da referência:\n- ${altered.slice(0, 25).join('\n- ')}` : (seen.size ? 'Exames de sangue recentes: todos os marcadores dentro da referência.' : ''),
+    exRows.length ? `Treinos registrados nos últimos 30 dias: ${exDays} dias de treino, ${Math.round(exMin)} min no total, ~${Math.round(exKcal)} kcal gastas; atividades: ${acts.join(', ')}.` : 'Nenhum treino registrado nos últimos 30 dias.',
+    nights.length >= 3 ? `Sono registrado (${nights.length} noites nas últimas 2 semanas): média de ${Math.floor(avgSleep / 60)}h${String(Math.round(avgSleep % 60)).padStart(2, '0')} por noite${qs.length ? `, qualidade média ${(qs.reduce((a, b) => a + b, 0) / qs.length).toFixed(1)} de 5` : ''}.` : '',
+  ].filter(Boolean).join('\n')
+
   const prompt = [
     `Objetivo: ${GOAL_LABEL[g.goal_type] ?? 'alimentação saudável'}.`,
     `Meta diária: ${g.kcal_day} kcal; proteína ${g.protein_g_day ?? '-'} g; carboidratos ${g.carbs_g_day ?? '-'} g; gorduras ${g.fat_g_day ?? '-'} g.`,
     g.weight_kg ? `Peso: ${g.weight_kg} kg.` : '',
     g.diet_preferences ? `Preferências e restrições (respeite à risca): ${g.diet_preferences}` : 'Sem restrições informadas.',
     anamnese(h, g),
+    context,
   ].filter(Boolean).join('\n')
 
   const res = await fetch('https://api.anthropic.com/v1/messages', {
@@ -183,7 +239,12 @@ Regras: valores aproximados pela tabela TACO; quantidades em medidas da lista de
     body: JSON.stringify({
       model: MODEL, max_tokens: 6000,
       system: `Você monta cardápios de exemplo para brasileiros, com comida de verdade, simples e acessível (arroz, feijão, ovos, frango, frutas, legumes, pão, iogurte etc.), usando a tabela TACO para os valores.
-Regras: 4 a 6 refeições; somar perto da meta (±5% nas calorias, ±10% em cada macronutriente); porções em medida caseira com gramas; respeitar preferências, restrições e alergias informadas; levar em conta as predisposições familiares (ex.: menos açúcar se há diabetes na família, menos sal se há pressão alta); nada de suplementos ou medicamentos; sem promessas. É um exemplo de um dia, não uma prescrição.`,
+Regras: 4 a 6 refeições; somar perto da meta (±5% nas calorias, ±10% em cada macronutriente); porções em medida caseira com gramas; respeitar preferências, restrições e alergias informadas; levar em conta as predisposições familiares (ex.: menos açúcar se há diabetes na família, menos sal se há pressão alta); nada de suplementos ou medicamentos; sem promessas. É um exemplo de um dia, não uma prescrição.
+Use também os dados registrados pela pessoa, com cuidado e sem diagnosticar:
+- Exames fora da referência: ajuste os alimentos de forma conservadora e conhecida (ex.: glicose ou hemoglobina glicada alta → menos açúcar e farinha branca, mais fibras; LDL/triglicerídeos altos → menos fritura e gordura saturada, mais aveia, feijão, peixe; ferritina/ferro baixos → fontes de ferro com vitamina C; vitamina D baixa → peixes e ovos, sem suplementar; ácido úrico alto → menos carne vermelha e bebida alcoólica). Nunca diga que a pessoa tem uma doença.
+- Treinos: com treinos frequentes, distribua bem a proteína ao longo do dia e coloque carboidrato perto do horário de treino; sem treinos, não aumente calorias.
+- Sono curto ou ruim: jantar mais leve e mais cedo, sem cafeína à tarde.
+Em "correlations", explique cada ajuste que você fez por causa desses dados (fonte, o que viu, o que mudou). Se um dado não mudou nada, não inclua.`,
       output_config: { format: { type: 'json_schema', schema: SCHEMA } },
       messages: [{ role: 'user', content: prompt }],
     }),
@@ -203,6 +264,9 @@ Regras: 4 a 6 refeições; somar perto da meta (±5% nas calorias, ±10% em cada
   const total = (k: string) => r1(meals.reduce((s: number, m: Record<string, number>) => s + m[k], 0))
   const suggestion = {
     meals, tips: (out.tips ?? []).slice(0, 4),
+    // deno-lint-ignore no-explicit-any
+    correlations: (out.correlations ?? []).slice(0, 8).map((c: any) => ({ source: String(c.source), finding: String(c.finding).slice(0, 300), adjustment: String(c.adjustment).slice(0, 300) })),
+    used: { exames: seen.size > 0, exames_alterados: altered.length, treinos_dias: exDays, sono_noites: nights.length },
     totals: { kcal: total('kcal'), protein_g: total('protein_g'), carbs_g: total('carbs_g'), fat_g: total('fat_g') },
     goal: { kcal: g.kcal_day, protein_g: g.protein_g_day, carbs_g: g.carbs_g_day, fat_g: g.fat_g_day, goal_type: g.goal_type },
   }
