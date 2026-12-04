@@ -163,7 +163,6 @@ begin
   elsif new.status <> 'feita' then new.done_at := null; end if;
   return new;
 end $$;
-drop trigger if exists suggestion_done_at on public.suggestions;
-create trigger suggestion_done_at before update of status on public.suggestions
+create or replace trigger suggestion_done_at before update of status on public.suggestions
   for each row execute function private.suggestion_done_at();
 update public.suggestions set done_at = updated_at where status = 'feita' and done_at is null;
