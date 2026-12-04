@@ -1,4 +1,4 @@
-import { CalendarDays, Check, ChevronLeft, ChevronRight, ListTodo, MapPin, Plus } from 'lucide-react'
+import { Bell, CalendarDays, Check, ChevronLeft, ChevronRight, ListTodo, MapPin, Plus } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../../auth/AuthProvider'
@@ -28,7 +28,8 @@ export function AgendaPage() {
   const initial = params.get('dia') ?? todayKey()
   const [ym, setYm] = useState(() => ({ y: Number(initial.slice(0, 4)), m: Number(initial.slice(5, 7)) - 1 }))
   const [sel, setSel] = useState(initial)
-  const view = params.get('aba') === 'lista' ? 'lista' : 'calendario'
+  const aba = params.get('aba')
+  const view = aba === 'lista' ? 'lista' : aba === 'lembretes' ? 'lembretes' : 'calendario'
   const [rows, setRows] = useState<Ev[] | null>(null)
   const [edit, setEdit] = useState<Ev | 'novo' | null>(null)
   const todayRef = useRef<HTMLDivElement>(null)
@@ -47,6 +48,16 @@ export function AgendaPage() {
   }, [session, days])
   useEffect(() => { setRows(null); void load() }, [load])
 
+  // Aba Lembretes: todos os lembretes em aberto (atrasados primeiro) e os feitos nos últimos 7 dias, de qualquer mês.
+  const [rem, setRem] = useState<Ev[] | null>(null)
+  const loadRem = useCallback(async () => {
+    if (!session) return
+    const { data } = await supabase.from('agenda_events').select('*').eq('owner_id', session.user.id).eq('kind', 'lembrete')
+      .or(`done.eq.false,updated_at.gte.${new Date(Date.now() - 7 * 86400000).toISOString()}`).order('starts_at').limit(300)
+    setRem((data ?? []) as Ev[])
+  }, [session])
+  useEffect(() => { if (view === 'lembretes') void loadRem() }, [view, loadRem])
+
   const byDay = useMemo(() => {
     const m = new Map<string, Ev[]>()
     for (const r of rows ?? []) { const k = localDay(r.starts_at); m.set(k, [...(m.get(k) ?? []), r]) }
@@ -63,10 +74,11 @@ export function AgendaPage() {
   function goToday() { const t = todayKey(); setYm({ y: Number(t.slice(0, 4)), m: Number(t.slice(5, 7)) - 1 }); setSel(t) }
   async function toggle(e: Ev) {
     setRows((rs) => rs?.map((r) => (r.id === e.id ? { ...r, done: !r.done } : r)) ?? rs)
+    setRem((rs) => rs?.map((r) => (r.id === e.id ? { ...r, done: !r.done } : r)) ?? rs)
     const { error } = await supabase.from('agenda_events').update({ done: !e.done }).eq('id', e.id)
-    if (error) void load()
+    if (error) { void load(); void loadRem() }
   }
-  const setView = (v: string) => { const p = new URLSearchParams(params); if (v === 'lista') p.set('aba', 'lista'); else p.delete('aba'); setParams(p, { replace: true }) }
+  const setView = (v: string) => { const p = new URLSearchParams(params); if (v === 'calendario') p.delete('aba'); else p.set('aba', v); setParams(p, { replace: true }) }
 
   const firstWeekday = new Date(ym.y, ym.m, 1).getDay()
   const today = todayKey()
@@ -91,7 +103,7 @@ export function AgendaPage() {
 
   return (
     <div>
-      <PageHeader title="Agenda" subtitle="Compromissos e lembretes. Toque no círculo para marcar como feito."
+      <PageHeader title="Agenda e lembretes" subtitle="Compromissos e lembretes. Toque no círculo para marcar como feito."
         actions={<button className="btn-primary" onClick={() => setEdit('novo')}><Plus className="size-4" /> Novo</button>} />
       <PendingDrafts moduleKey="agenda" moduleName="Agenda" onDecided={() => void load()} />
       <PushCard compact />
@@ -100,16 +112,40 @@ export function AgendaPage() {
         <div className="flex rounded-2xl bg-stone-100 p-1 dark:bg-stone-800">
           <button onClick={() => setView('calendario')} className={`flex items-center gap-1 rounded-xl px-3 py-1.5 text-sm font-medium ${view === 'calendario' ? 'bg-white shadow-sm dark:bg-stone-950' : 'text-stone-500'}`}><CalendarDays className="size-4" /> Calendário</button>
           <button onClick={() => setView('lista')} className={`flex items-center gap-1 rounded-xl px-3 py-1.5 text-sm font-medium ${view === 'lista' ? 'bg-white shadow-sm dark:bg-stone-950' : 'text-stone-500'}`}><ListTodo className="size-4" /> Dia a dia</button>
+          <button onClick={() => setView('lembretes')} className={`flex items-center gap-1 rounded-xl px-3 py-1.5 text-sm font-medium ${view === 'lembretes' ? 'bg-white shadow-sm dark:bg-stone-950' : 'text-stone-500'}`}><Bell className="size-4" /> Lembretes</button>
         </div>
-        <div className="ml-auto flex items-center gap-1">
+        {view !== 'lembretes' && <div className="ml-auto flex items-center gap-1">
           <button className="btn-ghost !p-1.5" onClick={() => moveMonth(-1)} aria-label="Mês anterior"><ChevronLeft className="size-5" /></button>
           <span className="min-w-[8.5rem] text-center font-display font-semibold">{MONTHS[ym.m]} {ym.y}</span>
           <button className="btn-ghost !p-1.5" onClick={() => moveMonth(1)} aria-label="Próximo mês"><ChevronRight className="size-5" /></button>
-        </div>
+        </div>}
       </div>
-      <button className="mb-3 text-sm font-medium text-brand-700 underline" onClick={goToday}>Ir para hoje</button>
+      {view !== 'lembretes' && <button className="mb-3 text-sm font-medium text-brand-700 underline" onClick={goToday}>Ir para hoje</button>}
 
-      {!rows ? <Spinner className="size-6" /> : view === 'calendario' ? (
+      {view === 'lembretes' ? (
+        !rem ? <Spinner className="size-6" /> : (
+          <div className="space-y-4">
+            <button className="btn-primary w-full" onClick={() => { setSel(today); setEdit('novo') }}><Plus className="size-4" /> Novo lembrete</button>
+            {([
+              ['Atrasados', rem.filter((e) => !e.done && localDay(e.starts_at) < today), 'text-rose-600'],
+              ['Hoje', rem.filter((e) => !e.done && localDay(e.starts_at) === today), 'text-brand-700'],
+              ['Próximos', rem.filter((e) => !e.done && localDay(e.starts_at) > today), 'text-stone-600 dark:text-stone-300'],
+              ['Feitos (últimos 7 dias)', rem.filter((e) => e.done), 'text-stone-400'],
+            ] as const).map(([t, list, cls]) => list.length > 0 && (
+              <section key={t}>
+                <h3 className={`mb-1.5 text-sm font-semibold ${cls}`}>{t} · {list.length}</h3>
+                <ul className="space-y-2">{list.map((e) => (
+                  <div key={e.id}>
+                    {t !== 'Hoje' && <div className="mb-0.5 pl-1 text-[11px] capitalize text-stone-400">{shortDay(localDay(e.starts_at))}/{localDay(e.starts_at).slice(5, 7)}</div>}
+                    <Item e={e} />
+                  </div>
+                ))}</ul>
+              </section>
+            ))}
+            {rem.length === 0 && <p className="rounded-2xl border-2 border-dashed border-stone-200 p-4 text-center text-sm text-stone-500 dark:border-stone-700">Nenhum lembrete. Crie aqui ou mande pelo WhatsApp: "me lembra de pagar a luz sexta".</p>}
+          </div>
+        )
+      ) : !rows ? <Spinner className="size-6" /> : view === 'calendario' ? (
         <>
           <div className="card !p-2 sm:!p-3">
             <div className="grid grid-cols-7 text-center text-[11px] font-semibold text-stone-400">{WEEK.map((w, i) => <div key={i} className="py-1">{w}</div>)}</div>
@@ -162,8 +198,8 @@ export function AgendaPage() {
 
       {edit && (
         <RecordForm config={MODULES.agenda} initial={edit === 'novo' ? null : edit}
-          presets={edit === 'novo' ? { starts_at: `${sel}T${sel === today ? new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(Date.now() + 3600000)) : '09:00'}` } : undefined}
-          onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void load() }} />
+          presets={edit === 'novo' ? { ...(view === 'lembretes' ? { kind: 'lembrete' } : {}), starts_at: `${sel}T${sel === today ? new Intl.DateTimeFormat('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(Date.now() + 3600000)) : '09:00'}` } : undefined}
+          onClose={() => setEdit(null)} onSaved={() => { setEdit(null); void load(); void loadRem() }} />
       )}
     </div>
   )

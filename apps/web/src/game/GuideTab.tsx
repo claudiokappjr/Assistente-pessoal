@@ -40,7 +40,7 @@ const GUIDES: { prefix: string; end?: boolean; guide: Guide }[] = [
   ], steps: [
     { emoji: '💬', title: 'Mandar uma mensagem ao assistente', to: '/app/assistente', label: 'Mandar', check: own('assistant_drafts') },
   ] } },
-  { prefix: '/app/agenda', guide: { key: 'agenda', title: 'Agenda', emoji: '📅', lesson: [
+  { prefix: '/app/agenda', guide: { key: 'agenda', title: 'Agenda e lembretes', emoji: '📅', lesson: [
     { emoji: '📅', title: 'Sua agenda', body: 'Compromissos, lembretes e tarefas. Pode criar aqui ou mandar no WhatsApp: "reunião sexta às 10h".' },
     { emoji: '⏰', title: 'Dica', body: 'Coloque horário sempre que puder: assim o assistente consegue lembrar você na hora certa.' },
     { emoji: '🔗', title: 'Entra sozinho', body: 'Retornos marcados em Saúde → Consultas e consultas marcadas pelo seu profissional aparecem aqui automaticamente.' },

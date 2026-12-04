@@ -21,7 +21,7 @@ import { STATUS_LABEL } from '../lib/types'
 import { Logo, ThemeToggle } from './ui'
 
 type Area = 'app' | 'pro' | 'admin'
-interface Item { to: string; label: string; icon: LucideIcon; module?: string; end?: boolean }
+interface Item { to: string; label: string; short?: string; icon: LucideIcon; module?: string; end?: boolean }
 
 export const MODULE_ICONS: Record<string, LucideIcon> = {
   agenda: CalendarDays, financas: Wallet, saude: HeartPulse, psicanalise: Moon,
@@ -32,7 +32,7 @@ const NAV: Record<Area, Item[]> = {
   app: [
     { to: '/app', label: 'Início', icon: Home, end: true },
     { to: '/app/caixa-de-entrada', label: 'Caixa de entrada', icon: Inbox },
-    { to: '/app/agenda', label: 'Agenda', icon: CalendarDays, module: 'agenda' },
+    { to: '/app/agenda', label: 'Agenda e lembretes', short: 'Agenda', icon: CalendarDays, module: 'agenda' },
     { to: '/app/financas', label: 'Finanças', icon: Wallet, module: 'financas' },
     { to: '/app/saude', label: 'Saúde e Medicina', icon: HeartPulse, module: 'saude' },
     { to: '/app/psicanalise', label: 'Psicologia e Psicanálise', icon: Moon, module: 'psicanalise' },
@@ -260,7 +260,7 @@ function MobileLink({ item, count = 0 }: { item: Item; count?: number }) {
         <item.icon className="size-5" />
         {count > 0 && <span className="absolute -right-2.5 -top-1.5 min-w-4 rounded-full bg-amber-500 px-1 text-center text-[10px] font-semibold leading-4 text-white">{count}</span>}
       </span>
-      <span className="max-w-full truncate px-1">{item.label}</span>
+      <span className="max-w-full truncate px-1">{item.short ?? item.label}</span>
     </NavLink>
   )
 }

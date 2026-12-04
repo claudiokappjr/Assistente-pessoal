@@ -73,7 +73,7 @@ export const MODULES: Record<string, ModuleConfig> = {
     note: 'Importação de extratos (OFX/CSV), conciliação, patrimônio e investimentos chegam nas próximas versões do módulo.',
   },
   agenda: {
-    key: 'agenda', table: 'agenda_events', title: 'Agenda', subtitle: 'Compromissos e lembretes.',
+    key: 'agenda', table: 'agenda_events', title: 'Agenda e lembretes', subtitle: 'Compromissos e lembretes.',
     dateKey: 'starts_at', dateIsTimestamp: true, ascending: true,
     fields: [
       { key: 'kind', label: 'Tipo', type: 'select', required: true, half: true, options: [{ value: 'compromisso', label: 'Compromisso' }, { value: 'lembrete', label: 'Lembrete' }] },

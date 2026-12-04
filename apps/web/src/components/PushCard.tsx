@@ -10,6 +10,7 @@ export function PushCard({ compact = false }: { compact?: boolean }) {
   const [state, setState] = usePushState()
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [steps, setSteps] = useState(false)
   if (state === 'carregando' || (compact && (state === 'ligado' || state === 'sem-suporte'))) return null
 
   async function on() {
@@ -18,7 +19,6 @@ export function PushCard({ compact = false }: { compact?: boolean }) {
     setBusy(false)
   }
   // Bloqueado: o navegador não deixa o site pedir de novo; tentamos uma vez e, se não der, mostramos o caminho exato.
-  const [steps, setSteps] = useState(false)
   async function retry() {
     setBusy(true); setErr('')
     try { const st = await enablePush(); setState(st); if (st === 'bloqueado') setSteps(true) } catch (e) { setErr(errorMessage(e)) }
