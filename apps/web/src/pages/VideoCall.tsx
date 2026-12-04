@@ -158,7 +158,7 @@ export function MyAppointmentsCard() {
           )
         })}
       </ul>
-      <p className="mt-2 text-[11px] text-stone-500">O botão "Entrar" aparece 15 minutos antes da consulta online.</p>
+      <p className="mt-2 text-[11px] text-stone-500">O botão "Entrar" aparece 15 minutos antes da consulta online. Cancelamento pelo app até 24h antes (em "ver tudo"); depois disso a consulta é cobrada. Tolerância de 10 minutos de atraso.</p>
     </section>
   )
 }

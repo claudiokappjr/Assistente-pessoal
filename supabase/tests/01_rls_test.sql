@@ -712,6 +712,23 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
 select test.ok((select count(*) from public.pro_appointments) = 0, 'Cliente não vê anotações/valores da agenda do profissional');
 set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
 select test.ok((select count(*) from public.pro_appointments) = 0, 'Admin não vê a agenda profissional');
+-- Desmarcar: paciente só com mais de 24h; profissional quando quiser
+reset role;
+insert into public.pro_appointments (owner_id, client_id, client_name, starts_at) values
+  ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000c1', 'Ciro longe', now() + interval '3 days'),
+  ('00000000-0000-0000-0000-00000000000b', '00000000-0000-0000-0000-0000000000c1', 'Ciro perto', now() + interval '5 hours');
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000a1';
+select test.fails($$select public.client_cancel_appointment((select id from public.pro_appointments where client_name = 'Ciro longe'))$$, 'Outra pessoa não cancela a consulta');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000c1';
+select test.fails($$select public.client_cancel_appointment((select id from public.my_consultations() where starts_at < now() + interval '1 day' limit 1))$$, 'Paciente não cancela com menos de 24h');
+select public.client_cancel_appointment((select id from public.my_consultations() where starts_at > now() + interval '2 days' limit 1));
+reset role;
+select test.ok((select status = 'cancelada' and cancelled_by = 'paciente' from public.pro_appointments where client_name = 'Ciro longe'), 'Paciente cancela com mais de 24h');
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000b';
+update public.pro_appointments set status = 'cancelada' where client_name = 'Ciro perto';
+select test.ok((select cancelled_by = 'profissional' from public.pro_appointments where client_name = 'Ciro perto'), 'Profissional desmarca e fica registrado');
 rollback;
 
 -- Editar mensagem enviada: só o dono.

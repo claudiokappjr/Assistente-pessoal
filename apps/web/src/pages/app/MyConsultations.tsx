@@ -1,4 +1,4 @@
-import { CalendarCheck, Check, Copy, CreditCard, Receipt, Ticket, Video } from 'lucide-react'
+import { CalendarCheck, Check, Copy, CreditCard, Receipt, Ticket, Video, X } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Alert, EmptyState, PageHeader, Spinner } from '../../components/ui'
@@ -57,6 +57,11 @@ export function MyConsultationsPage() {
   const past = (rows ?? []).filter((a) => a.status !== 'agendada').reverse()
   const toConfirm = past.filter((a) => a.status === 'realizada' && !a.client_confirmed_at)
 
+  async function cancel(a: Appt) {
+    if (!confirm(`Cancelar a consulta de ${when(a.starts_at)} com ${a.professional_name}?`)) return
+    const { error } = await supabase.rpc('client_cancel_appointment', { _id: a.id })
+    if (error) setError(errorMessage(error)); else void load()
+  }
   async function confirmDone(id: string) {
     const { error } = await supabase.rpc('confirm_appointment', { _id: id })
     if (error) setError(errorMessage(error)); else void load()
@@ -139,6 +144,7 @@ export function MyConsultationsPage() {
 
       <section className="mb-6">
         <h3 className="mb-2 font-medium">Próximas consultas</h3>
+        <p className="mb-2 rounded-xl bg-stone-100 px-3 py-2 text-xs text-stone-600 dark:bg-stone-800 dark:text-stone-300">📌 Você pode cancelar pelo app até <b>24 horas antes</b>. Depois disso, a consulta é cobrada. Tolerância de <b>10 minutos</b> de atraso.</p>
         {upcoming.length === 0 ? <p className="text-sm text-stone-500">Nenhuma consulta marcada.</p> : (
           <ul className="space-y-2">
             {upcoming.map((a) => {
@@ -151,6 +157,9 @@ export function MyConsultationsPage() {
                   {a.billing_mode !== 'credito' && a.price_cents != null && <span className="text-xs tabular-nums text-stone-500">{money(a.price_cents)}</span>}
                   {a.mode === 'online' ? (open ? <Link to={`/app/consulta/${a.id}`} className="btn-primary !px-3 !py-1.5"><Video className="size-4" /> Entrar</Link> : <span className="badge bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-300"><Video className="size-3" /> Online</span>)
                     : <span className="badge bg-stone-100 text-stone-600 dark:bg-stone-800">Presencial</span>}
+                  {new Date(a.starts_at).getTime() - now >= 24 * 3600_000
+                    ? <button className="btn-ghost !px-2.5 !py-1 text-xs text-rose-700" onClick={() => void cancel(a)}><X className="size-3.5" /> Cancelar</button>
+                    : new Date(a.starts_at).getTime() > now && <span className="w-full text-[11px] text-amber-700">Menos de 24h: não dá mais para cancelar pelo app (a consulta é cobrada). Fale com o profissional.</span>}
                 </li>
               )
             })}

@@ -11,6 +11,7 @@ export interface Appointment {
   id: string; owner_id: string; client_id: string | null; client_name: string; starts_at: string; duration_min: number
   mode: 'presencial' | 'online'; location: string | null; status: 'agendada' | 'realizada' | 'cancelada' | 'faltou'
   price_cents: number | null; payment_status: 'pendente' | 'pago' | 'isento' | 'credito'; paid_on: string | null; payment_method: string | null; notes: string | null
+  cancelled_by?: 'profissional' | 'paciente' | null
   billing_mode: 'avulso' | 'credito' | 'cartao'; payment_request: 'pix' | 'boleto' | null; payment_info: string | null; client_confirmed_at: string | null
 }
 export const BILLING: Record<Appointment['billing_mode'], string> = { avulso: 'Avulsa (Pix ou boleto)', credito: 'Crédito antecipado (pacote)', cartao: 'Cartão ao realizar' }
@@ -222,7 +223,7 @@ function AppointmentCard({ a, onEdit, onChanged }: { a: Appointment; onEdit: () 
             {a.mode === 'online' && <Video className="size-3.5 text-stone-400" aria-label="Online" />}
           </div>
           <div className="mt-1 flex flex-wrap gap-1">
-            <span className={`badge ${STATUS[a.status].cls}`}>{STATUS[a.status].label}</span>
+            <span className={`badge ${STATUS[a.status].cls}`}>{a.status === 'cancelada' && a.cancelled_by === 'paciente' ? 'Cancelada pelo paciente' : a.status === 'cancelada' && a.cancelled_by === 'profissional' ? 'Desmarcada por você' : STATUS[a.status].label}</span>
             {a.billing_mode === 'credito' && a.status !== 'cancelada' && <span className={`badge ${PAY.credito.cls}`}>Crédito</span>}
             {a.billing_mode !== 'credito' && a.price_cents != null && a.status !== 'cancelada' && <span className={`badge ${PAY[a.payment_status].cls}`}>{PAY[a.payment_status].label} · {money(a.price_cents)}</span>}
             {a.client_confirmed_at && <span className="badge bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"><Check className="size-3" /> paciente confirmou</span>}
@@ -238,7 +239,7 @@ function AppointmentCard({ a, onEdit, onChanged }: { a: Appointment; onEdit: () 
           {a.status === 'agendada' && isPast && <button className="btn-outline !px-2.5 !py-1 text-xs" onClick={() => void act({ status: 'realizada' })}><Check className="size-3.5" /> Realizada</button>}
           {a.status === 'agendada' && isPast && <button className="btn-ghost !px-2.5 !py-1 text-xs" onClick={() => void act({ status: 'faltou' })}><UserX className="size-3.5" /> Faltou</button>}
           {a.payment_status === 'pendente' && a.price_cents != null && <button className="btn-outline !px-2.5 !py-1 text-xs" onClick={() => void act({ payment_status: 'pago' })}><CircleDollarSign className="size-3.5" /> Marcar pago</button>}
-          {a.status === 'agendada' && !isPast && <button className="btn-ghost !px-2.5 !py-1 text-xs text-stone-500" onClick={() => confirm('Cancelar esta consulta?') && void act({ status: 'cancelada' })}><X className="size-3.5" /> Cancelar</button>}
+          {a.status === 'agendada' && !isPast && <button className="btn-outline !px-2.5 !py-1 text-xs text-rose-700" onClick={() => confirm(`Desmarcar a consulta de ${a.client_name}? Ela some da agenda do paciente como "Cancelada".`) && void act({ status: 'cancelada' })}><X className="size-3.5" /> Desmarcar</button>}
         </div>
       )}
       {error && <div className="mt-2"><Alert>{error}</Alert></div>}
