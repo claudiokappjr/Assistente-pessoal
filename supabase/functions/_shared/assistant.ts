@@ -64,7 +64,7 @@ Em "fields", informe pares campo/valor (valor sempre como texto). Campos sugerid
 - saude: descricao, intensidade (1-10), medicamento, dose, data, horario; consulta: especialidade, profissional, local
 - peso (em saude, nutricao ou exercicios, o que estiver habilitado; prefira saude): peso_kg, data
 - psicanalise: relato, emocoes, data
-- nutricao: refeicao, alimentos, quantidade_ml, data, horario; compra (coisas para comprar no mercado/loja, ex.: "comprar leite e pão"): itens (separados por vírgula), quantidade
+- nutricao: refeicao, alimentos, quantidade_ml, data, horario; compra (coisas para comprar no mercado/loja, ex.: "comprar leite e pão"): itens (separados por vírgula), quantidade, data (só se disser quando vai comprar), local (loja, se disser)
 - ciclo: data_inicio, fluxo, sintomas, intensidade; duracao_ciclo (quando a pessoa diz quantos dias o ciclo dela costuma durar): duracao_dias
 - memorias: texto, tags; cultura (livro, série, filme, música ou podcast que leu/assistiu/ouviu): tipo (livro|serie|filme|musica|podcast), titulo, autor, nota (0 a 10, só se a pessoa disser), resumo (o que a pessoa achou, nas palavras dela), status (quero|andamento|concluido|abandonado), data; lugar (restaurante, bar, café, viagem ou passeio que quer ir ou já foi): nome, tipo_lugar (restaurante|bar|cafe|viagem|passeio|loja), cidade, status (quero_ir|fui), nota (0 a 10), observacao${finSection(fin)}`
 }
@@ -248,7 +248,19 @@ export async function processMessage(
       }
     }
     const system = systemPrompt(modules, today, fin)
-    const first = await callClaude(apiKey, MODEL, system, text, opts.image)
+    // Continuação de conversa: se a mensagem anterior (até 30 min) ficou sem registro e a Mandys
+    // fez uma pergunta, a resposta de agora completa aquela mensagem ("É um lembrete para hoje").
+    let prompt = text
+    const { data: prev } = await admin.from('assistant_messages').select('id, content_text, reply_text, intent, created_at')
+      .eq('owner_id', user.id).neq('id', messageId).eq('status', 'processed')
+      .gte('created_at', new Date(Date.now() - 30 * 60000).toISOString()).order('created_at', { ascending: false }).limit(1).maybeSingle()
+    if (prev?.reply_text && prev.content_text && (prev.intent === 'indefinido' || /\?\s*$/.test(prev.reply_text))) {
+      const { count: done } = await admin.from('assistant_drafts').select('id', { count: 'exact', head: true }).eq('message_id', prev.id).neq('status', 'rejected')
+      if (!done) {
+        prompt = `Mensagem anterior da pessoa: "${prev.content_text.slice(0, 800)}"\nSua pergunta em resposta: "${prev.reply_text.slice(0, 500)}"\n\nMensagem atual (resposta da pessoa à sua pergunta): "${text}"\n\nJunte as duas: registre o que a mensagem anterior pedia, com os detalhes da resposta atual. Use o conteúdo da mensagem anterior como título ou descrição do registro.`
+      }
+    }
+    const first = await callClaude(apiKey, MODEL, system, prompt, opts.image)
     let result = first.result
     let usedModel = MODEL
     let tokensIn = first.usage?.input_tokens ?? 0
@@ -256,7 +268,7 @@ export async function processMessage(
     // Escala para o modelo mais capaz só quando o primeiro ficou em dúvida.
     if (FALLBACK_MODEL && FALLBACK_MODEL !== MODEL && needsReview(result)) {
       try {
-        const second = await callClaude(apiKey, FALLBACK_MODEL, system, text, opts.image)
+        const second = await callClaude(apiKey, FALLBACK_MODEL, system, prompt, opts.image)
         result = second.result
         usedModel = `${MODEL}→${FALLBACK_MODEL}`
         tokensIn += second.usage?.input_tokens ?? 0
