@@ -8,6 +8,7 @@ const BUCKET = 'suggestion-files'
 const STATUS: Record<string, { label: string; cls: string }> = {
   nova: { label: 'Nova', cls: 'bg-sky-100 text-sky-800' },
   em_andamento: { label: 'Em andamento', cls: 'bg-amber-100 text-amber-800' },
+  aguardando: { label: 'Aguardando aprovação', cls: 'bg-orange-100 text-orange-800' },
   feita: { label: '✓ Implantada', cls: 'bg-emerald-100 text-emerald-800' },
   recusada: { label: 'Não vamos fazer', cls: 'bg-stone-200 text-stone-700' },
 }
@@ -126,7 +127,7 @@ export function AdminSuggestionsPage() {
     const { error } = await supabase.from('suggestions').update(patch).eq('id', s.id)
     if (error) setErr(errorMessage(error)); else void load()
   }
-  const shown = (list ?? []).filter((s) => filter === 'todas' || (filter === 'abertas' ? ['nova', 'em_andamento'].includes(s.status) : s.status === filter))
+  const shown = (list ?? []).filter((s) => filter === 'todas' || (filter === 'abertas' ? ['nova', 'em_andamento', 'aguardando'].includes(s.status) : s.status === filter))
   const found = people.filter((p) => (p.full_name ?? '').toLowerCase().includes(q.toLowerCase())).slice(0, q ? 30 : 0)
   const allowed = people.filter((p) => p.has_access)
 

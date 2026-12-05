@@ -1487,6 +1487,20 @@ set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
 select test.ok((select count(*) = 0 from public.sleep_logs), 'Admin não vê o sono');
 rollback;
 
+-- Bom dia: check dos remédios da manhã
+begin;
+set local role authenticated;
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000a';
+insert into public.medications (name, started_on, take_morning) values ('Remédio manhã', '2030-01-01', true);
+insert into public.medication_doses (medication_id, taken_on, taken) values ((select id from public.medications where name = 'Remédio manhã'), '2030-01-02', true);
+select test.fails($$insert into public.medication_doses (medication_id, taken_on, taken) values ((select id from public.medications where name = 'Remédio manhã'), '2030-01-02', true)$$, 'Um check por remédio por dia');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-0000000000e1';
+select test.ok((select count(*) = 0 from public.medication_doses), 'Outra pessoa não vê os remédios tomados');
+select test.fails($$insert into public.medication_doses (owner_id, medication_id, taken_on, taken) values ('00000000-0000-0000-0000-0000000000e1', (select id from public.medications limit 1), '2030-01-03', true)$$, 'Não marca remédio de outra pessoa');
+set local request.jwt.claim.sub = '00000000-0000-0000-0000-00000000000c';
+select test.ok((select count(*) = 0 from public.medication_doses), 'Admin não vê os remédios tomados');
+rollback;
+
 -- Convite para criar a senha: só o servidor vê
 begin;
 insert into public.account_invites (token_hash, user_id, expires_at) values ('h1', '00000000-0000-0000-0000-00000000000a', now() + interval '14 days');

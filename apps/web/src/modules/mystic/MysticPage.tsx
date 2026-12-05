@@ -204,25 +204,114 @@ export function MysticPage() {
   )
 }
 
-/** Primeira abertura do dia: mostra a frase do dia (uma vez por dia, neste aparelho). */
+interface MorningMed { id: string; name: string; dose: string | null; take_morning: boolean }
+interface DayItem { title: string; when: string }
+
+/** Remédios da manhã e o resumo do dia (compromissos, lembretes, contas que vencem, estudo). */
+function useMorning(uid: string | undefined, mods: Set<string>) {
+  const day = todayISO()
+  const [meds, setMeds] = useState<MorningMed[] | null>(null)
+  const [doses, setDoses] = useState<Record<string, boolean>>({})
+  const [agenda, setAgenda] = useState<DayItem[]>([])
+  const [bills, setBills] = useState<{ description: string; amount_cents: number }[]>([])
+  const [studyMin, setStudyMin] = useState(0)
+  const modKey = [...mods].sort().join(',')
+  useEffect(() => {
+    if (!uid) return
+    const m = new Set(modKey.split(','))
+    const start = new Date(`${day}T00:00:00-03:00`).toISOString()
+    const end = new Date(new Date(start).getTime() + 86400000).toISOString()
+    const jobs: PromiseLike<unknown>[] = []
+    if (m.has('saude')) jobs.push(Promise.all([
+      supabase.from('medications').select('id, name, dose, take_morning').eq('owner_id', uid).is('ended_on', null).order('name'),
+      supabase.from('medication_doses').select('medication_id, taken').eq('owner_id', uid).eq('taken_on', day),
+    ]).then(([a, b]) => { setMeds((a.data ?? []) as MorningMed[]); setDoses(Object.fromEntries((b.data ?? []).map((d) => [d.medication_id, d.taken]))) }))
+    else setMeds([])
+    if (m.has('agenda')) jobs.push(supabase.from('agenda_events').select('title, starts_at, kind').eq('owner_id', uid).eq('done', false).gte('starts_at', start).lt('starts_at', end).order('starts_at').limit(20)
+      .then(({ data }) => setAgenda((data ?? []).map((e) => ({ title: e.title, when: new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(new Date(e.starts_at)) })))))
+    if (m.has('financas')) jobs.push(supabase.from('finance_transactions').select('description, amount_cents, due_on, occurred_on').eq('owner_id', uid).eq('kind', 'despesa').eq('status', 'previsto')
+      .or(`due_on.eq.${day},and(due_on.is.null,occurred_on.eq.${day})`).limit(20)
+      .then(({ data }) => setBills((data ?? []).map((t) => ({ description: t.description ?? 'Conta', amount_cents: Number(t.amount_cents) })))))
+    if (m.has('estudos')) jobs.push(supabase.from('study_sessions').select('minutes').eq('owner_id', uid).eq('planned_on', day).eq('done', false)
+      .then(({ data }) => setStudyMin((data ?? []).reduce((a, x) => a + x.minutes, 0))))
+    void Promise.all(jobs.map((j) => Promise.resolve(j).catch(() => undefined)))
+  }, [uid, modKey, day])
+  async function mark(medId: string, taken: boolean) {
+    setDoses((d) => ({ ...d, [medId]: taken }))
+    await supabase.from('medication_doses').upsert({ owner_id: uid, medication_id: medId, taken_on: day, taken }, { onConflict: 'medication_id,taken_on' })
+  }
+  async function setMorning(medId: string, on: boolean) {
+    setMeds((ms) => ms?.map((x) => (x.id === medId ? { ...x, take_morning: on } : x)) ?? ms)
+    await supabase.from('medications').update({ take_morning: on }).eq('id', medId)
+  }
+  return { meds, doses, agenda, bills, studyMin, mark, setMorning }
+}
+
+const brl = (c: number) => (c / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' })
+const greeting = () => { const h = Number(new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: 'numeric', hourCycle: 'h23' }).format(new Date())); return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite' }
+
+/** Primeira abertura do dia: "Bom dia" com a frase, os remédios da manhã e o resumo do dia (uma vez por dia, neste aparelho). */
 export function DailyPhrase({ withMystic }: { withMystic: boolean }) {
   const day = todayISO()
+  const { session, profile, modules } = useAuth()
+  const mods = new Set(modules.map((m) => m.key))
   const [show, setShow] = useState(() => { try { return localStorage.getItem('frase-do-dia') !== day } catch { return false } })
   const { sign } = useSign()
   const { prefs } = useMysticPrefs()
   const p = prefs ?? { faith: '', show_phrase: true, show_sign: true, show_tarot: true }
   const { phrase, horoscope, loaded } = useDailyContent(withMystic && p.show_sign ? sign?.key ?? null : null, withMystic ? p.faith : '')
-  if (!show || !loaded || !phrase || prefs === undefined || (withMystic && !p.show_phrase)) return null
+  const mo = useMorning(show ? session?.user.id : undefined, mods)
+  const [pickMeds, setPickMeds] = useState(false)
+  if (!show || !loaded || prefs === undefined || mo.meds === null) return null
   const close = () => { setShow(false); try { localStorage.setItem('frase-do-dia', day) } catch { /* ok */ } }
+  const showPhrase = phrase && (!withMystic || p.show_phrase)
+  const morning = mo.meds.filter((m) => m.take_morning)
+  const first = (profile?.display_name || profile?.full_name || '').split(' ')[0]
+  const parts = [mo.agenda.length && `${mo.agenda.length} ${mo.agenda.length === 1 ? 'compromisso ou lembrete' : 'compromissos e lembretes'}`,
+    mo.bills.length && `${mo.bills.length === 1 ? '1 conta que vence' : `${mo.bills.length} contas que vencem`} hoje`,
+    mo.studyMin && `${Math.floor(mo.studyMin / 60) ? `${Math.floor(mo.studyMin / 60)}h` : ''}${mo.studyMin % 60 ? `${mo.studyMin % 60}min` : ''} de estudo`].filter(Boolean) as string[]
+  const cheer = parts.length ? `Bora vencer! Hoje você tem ${parts.length > 1 ? `${parts.slice(0, -1).join(', ')} e ${parts[parts.length - 1]}` : parts[0]}.` : 'Dia livre por aqui. Aproveite com calma! 🌿'
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={close}>
-      <div className="card animate-pop w-full max-w-sm text-center" onClick={(e) => e.stopPropagation()}>
-        <div className="text-4xl">🌅</div>
-        <div className="mt-1 text-xs font-bold uppercase tracking-wide text-brand-700 dark:text-brand-300">Frase do dia</div>
-        <p className="mt-2 font-display text-xl font-semibold leading-snug">{phrase}</p>
-        {withMystic && sign && horoscope && <p className="mt-3 rounded-2xl bg-stone-100 p-2 text-left text-sm dark:bg-stone-800"><b>{sign.emoji} {sign.name}:</b> {horoscope}</p>}
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-3 sm:items-center" onClick={close}>
+      <div className="card animate-pop max-h-[90dvh] w-full max-w-sm overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+        <div className="text-center">
+          <div className="text-4xl">🌅</div>
+          <div className="mt-1 font-display text-2xl font-semibold">{greeting()}{first ? `, ${first}` : ''}!</div>
+          {showPhrase && <p className="mt-2 text-lg leading-snug text-stone-700 dark:text-stone-200">“{phrase}”</p>}
+          {withMystic && sign && horoscope && p.show_sign && <p className="mt-3 rounded-2xl bg-stone-100 p-2 text-left text-sm dark:bg-stone-800"><b>{sign.emoji} {sign.name}:</b> {horoscope}</p>}
+        </div>
+
+        {morning.length > 0 && (
+          <div className="mt-4 rounded-2xl bg-brand-50 p-3 dark:bg-brand-900/30">
+            <div className="mb-2 text-sm font-semibold">💊 E aí, já tomou {morning.length === 1 ? 'o remédio' : 'os remédios'} da manhã?</div>
+            <ul className="space-y-2">{morning.map((m) => (
+              <li key={m.id} className="flex items-center gap-2 text-sm">
+                <span className="min-w-0 flex-1 truncate"><b>{m.name}</b>{m.dose ? ` · ${m.dose}` : ''}</span>
+                <button onClick={() => void mo.mark(m.id, true)} className={`rounded-full border-2 px-2.5 py-1 text-xs font-bold ${mo.doses[m.id] === true ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-stone-300 text-stone-600 dark:border-stone-600 dark:text-stone-300'}`}>✓ Tomei</button>
+                <button onClick={() => void mo.mark(m.id, false)} className={`rounded-full border-2 px-2.5 py-1 text-xs font-bold ${mo.doses[m.id] === false ? 'border-amber-500 bg-amber-100 text-amber-800' : 'border-stone-300 text-stone-600 dark:border-stone-600 dark:text-stone-300'}`}>Ainda não</button>
+              </li>
+            ))}</ul>
+          </div>
+        )}
+        {mo.meds.length > 0 && (
+          <div className="mt-2 text-center">
+            <button className="text-xs font-semibold text-brand-700 underline dark:text-brand-300" onClick={() => setPickMeds(!pickMeds)}>{morning.length ? 'Mudar remédios da manhã' : 'Quer que eu pergunte dos seus remédios da manhã aqui?'}</button>
+            {pickMeds && <ul className="mt-2 space-y-1 text-left text-sm">{mo.meds.map((m) => (
+              <li key={m.id}><label className="flex items-center gap-2"><input type="checkbox" className="size-4 accent-brand-600" checked={m.take_morning} onChange={(e) => void mo.setMorning(m.id, e.target.checked)} /> {m.name}{m.dose ? ` · ${m.dose}` : ''}</label></li>
+            ))}</ul>}
+          </div>
+        )}
+
+        <div className="mt-4 rounded-2xl border-2 border-stone-200 p-3 dark:border-stone-700">
+          <div className="mb-1 text-sm font-semibold">📅 Seu dia</div>
+          {mo.agenda.length > 0 && <ul className="mb-1 space-y-0.5 text-sm">{mo.agenda.slice(0, 4).map((a, i) => <li key={i} className="truncate"><span className="tabular-nums text-stone-500">{a.when}</span> · {a.title}</li>)}{mo.agenda.length > 4 && <li className="text-xs text-stone-500">+ {mo.agenda.length - 4}</li>}</ul>}
+          {mo.bills.length > 0 && <ul className="mb-1 space-y-0.5 text-sm">{mo.bills.slice(0, 3).map((b, i) => <li key={i} className="truncate">💸 {b.description} · <b>{brl(b.amount_cents)}</b> vence hoje</li>)}</ul>}
+          <p className="text-sm font-semibold text-brand-700 dark:text-brand-300">{cheer}</p>
+        </div>
+
         <div className="mt-4 flex justify-center gap-2">
-          {withMystic && <Link to="/app/mistico" className="btn-outline !py-2 text-sm" onClick={close}>Ver carta do dia</Link>}
+          {mo.agenda.length > 0 && <Link to="/app/agenda" className="btn-outline !py-2 text-sm" onClick={close}>Ver agenda</Link>}
+          {withMystic && p.show_tarot && <Link to="/app/mistico" className="btn-outline !py-2 text-sm" onClick={close}>Carta do dia</Link>}
           <button className="btn-primary !py-2 text-sm" onClick={close}>Bora!</button>
         </div>
       </div>

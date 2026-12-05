@@ -12,6 +12,7 @@ import { ModulePage } from '../ModulePage'
 import { PendingDrafts } from '../../components/PendingDrafts'
 import { HealthOverview } from './Overview'
 import { SleepTab } from './SleepTab'
+import { HealthExport } from './HealthExport'
 import { MyAppointmentsCard } from '../../pages/VideoCall'
 import { ScalesPanel } from '../scales/ScalesPanel'
 
@@ -893,12 +894,13 @@ function MedFields({ d, set }: { d: MedDraft; set: (k: keyof MedDraft, v: string
 
 function MedForm({ med, owner, onClose, onSaved }: { med: Medication | null; owner: string; onClose: () => void; onSaved: () => void }) {
   const [d, setD] = useState(() => medToDraft(med))
+  const [morning, setMorning] = useState(Boolean((med as (Medication & { take_morning?: boolean }) | null)?.take_morning))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   async function save(e: FormEvent) {
     e.preventDefault()
     setBusy(true); setError('')
-    const p = draftPayload(d)
+    const p = { ...draftPayload(d), take_morning: morning }
     const { error } = med ? await supabase.from('medications').update(p).eq('id', med.id) : await supabase.from('medications').insert({ ...p, owner_id: owner })
     setBusy(false)
     if (error) return setError(errorMessage(error))
@@ -913,6 +915,7 @@ function MedForm({ med, owner, onClose, onSaved }: { med: Medication | null; own
   return (
     <Modal title={med ? 'Editar medicamento' : 'Novo medicamento'} onClose={onClose} onSubmit={save}>
       <MedFields d={d} set={(k, v) => setD((x) => ({ ...x, [k]: v }))} />
+      <label className="mt-3 flex items-center gap-2 text-sm"><input type="checkbox" className="size-4 accent-brand-600" checked={morning} onChange={(e) => setMorning(e.target.checked)} /> Tomo de manhã (a Mandys pergunta no "Bom dia" se já tomei)</label>
       {error && <div className="mt-3"><Alert>{error}</Alert></div>}
       <div className="mt-4 flex items-center gap-2">
         {med && <button type="button" className="btn-danger" onClick={() => void remove()}><Trash2 className="size-4" /> Apagar</button>}
@@ -1129,7 +1132,7 @@ export function HealthPage({ ownerId, embedded = false }: { ownerId?: string; em
           </button>
         ))}
       </div>
-      {tab === 'resumo' && <HealthOverview key={rk} owner={owner} readOnly={readOnly} />}
+      {tab === 'resumo' && <><HealthOverview key={rk} owner={owner} readOnly={readOnly} /><div className="mt-4"><HealthExport owner={owner} /></div></>}
       {tab === 'sono' && <SleepTab key={rk} owner={owner} readOnly={readOnly} />}
       {tab === 'exames' && <ExamsTab key={rk} owner={owner} readOnly={readOnly} />}
       {tab === 'medicamentos' && <MedsTab key={rk} owner={owner} readOnly={readOnly} />}
