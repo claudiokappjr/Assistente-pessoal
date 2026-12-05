@@ -79,7 +79,7 @@ export function AccessLink({ link, name }: { link: string; name: string }) {
           {copied ? <Check className="size-4" /> : <Copy className="size-4" />} {copied ? 'Copiado' : 'Copiar link'}
         </button>
       </div>
-      <p className="mt-2 text-xs text-stone-500">O link vale por 14 dias e serve até a pessoa criar a senha. Se perder ou expirar, gere outro aqui (o anterior deixa de valer).</p>
+      <p className="mt-2 text-xs text-stone-500">O link vale por 14 dias e serve até a pessoa criar a senha. Se perder ou expirar, gere outro aqui. Qualquer link gerado funciona até a pessoa criar a senha.</p>
     </div>
   )
 }

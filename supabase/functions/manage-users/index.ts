@@ -19,13 +19,13 @@ const INVITE_DAYS = 14
 const toHex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('')
 
 /** Convite nosso para criar a senha: vale 14 dias e só é gasto quando a senha é salva
- *  (a prévia do WhatsApp não estraga o link). Guarda só o hash; convites antigos da pessoa deixam de valer. */
+ *  (a prévia do WhatsApp não estraga o link). Guarda só o hash. Gerar de novo NÃO invalida o link anterior:
+ *  qualquer um serve até a pessoa criar a senha; aí os outros deixam de valer. */
 // deno-lint-ignore no-explicit-any
 async function makeInvite(db: any, userId: string, createdBy: string) {
   const raw = crypto.getRandomValues(new Uint8Array(32))
   const token = btoa(String.fromCharCode(...raw)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
   const hash = toHex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token)))
-  await db.from('account_invites').delete().eq('user_id', userId).is('used_at', null)
   const { error } = await db.from('account_invites').insert({ token_hash: hash, user_id: userId, created_by: createdBy, expires_at: new Date(Date.now() + INVITE_DAYS * 86400000).toISOString() })
   if (error) throw new Error(error.message)
   return `${SITE_URL}/convite/${token}`

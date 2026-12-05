@@ -54,6 +54,8 @@ Deno.serve(async (req) => {
       await db.from('account_invites').update({ used_at: null }).eq('token_hash', hash)
       return json({ error: error.message }, 400)
     }
+    // Senha criada: os outros links desta pessoa deixam de valer.
+    await db.from('account_invites').delete().eq('user_id', inv.user_id).is('used_at', null)
     await db.from('audit_logs').insert({ actor_id: inv.user_id, subject_id: inv.user_id, action: 'set_password', table_name: 'auth.users', record_id: inv.user_id, changes: { motivo: 'senha criada pela própria pessoa pelo convite' } })
     return json({ ok: true, email: u.user.email })
   }
